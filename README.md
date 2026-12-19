@@ -27,6 +27,8 @@ npm run e2e         # recorrido en Chrome (tiene que estar instalado) sobre la b
 
 El recorrido también se puede pasar sobre una dirección publicada, con la barra final: `DIRECCION=https://borjahen.github.io/guardia-sistemas/ npm run e2e`.
 
+Con `PUBLICADA=carpeta-de-una-build-anterior npm run e2e` se comprueba además que quien tenga esa versión llega a la nueva sin perder el progreso.
+
 ## Cómo se publica
 
 Cada cambio que llega a `main` pasa por GitHub Actions (`.github/workflows/publicar.yml`): tipos, tests y build. Solo si todo sale bien se publica en GitHub Pages. Quien ya tenga el juego abierto recibe la versión nueva sin perder el progreso.

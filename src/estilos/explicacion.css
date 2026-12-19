@@ -25,3 +25,4 @@
 .siglas div{display:flex;gap:8px;align-items:baseline}
 .siglas dt{font-weight:600;flex:none}
 .siglas dd{margin:0;color:var(--mute)}
+@media(max-width:520px){.expl .esquema{font-size:12.5px}}

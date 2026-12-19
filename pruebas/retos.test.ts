@@ -74,6 +74,8 @@ describe("conceptos antes de la primera pregunta (C-10, X-38)", () => {
     for (const [k, c] of Object.entries(CONCEPTOS)) {
       for (const t of [c.hace, c.trabajo, c.mirar]) expect(t.length, k).toBeGreaterThan(15);
       expect(c.siglas!.length, k).toBeGreaterThan(2);
+      // Los esquemas caben en un móvil de 390 px sin desplazarse.
+      for (const l of c.ejemplo.flatMap(([, t]) => t.split("\n"))) expect(l.length, `${k}: ${l}`).toBeLessThanOrEqual(44);
     }
   });
   it("sale antes que los comandos del reto, y una sola vez", () => {
