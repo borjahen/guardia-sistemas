@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Guardia de sistemas</title>
+<meta name="description" content="Juego para aprender administración de sistemas: Linux, redes, Windows y Active Directory, infraestructura, Azure y seguridad. Funciona sin conexión.">
+<meta name="theme-color" content="#082029">
+<link rel="icon" href="./iconos/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./iconos/icono-180.png">
+</head>
+<body>
+<section id="home">
+  <header class="hud band">
+    <div class="wrap">
+      <div class="brand">
+        <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="7" y="3" width="26" height="34" rx="4" fill="#22333b"/><rect x="10" y="7" width="20" height="6" rx="1.5" fill="#2f434c"/><rect x="10" y="16" width="20" height="6" rx="1.5" fill="#2f434c"/><rect x="10" y="25" width="20" height="6" rx="1.5" fill="#2f434c"/><circle cx="13" cy="10" r="1.8" fill="#7fe0b5"/><circle cx="13" cy="19" r="1.8" fill="#ffd166"/><circle cx="13" cy="28" r="1.8" fill="#ff6f59"/></svg>
+        <h1>Guardia de sistemas</h1>
+      </div>
+      <div class="stats">
+        <div class="rank"><b id="rank">En prácticas</b><span class="xpbar"><i id="xpFill"></i></span><small id="xpTxt">0 XP</small></div>
+        <div class="stat"><b id="streak">0</b><small id="streakL">días practicados</small></div>
+        <div class="ring"><svg viewBox="0 0 42 42" aria-hidden="true"><circle cx="21" cy="21" r="17" fill="none" stroke="#264852" stroke-width="6"/><circle id="goalArc" cx="21" cy="21" r="17" fill="none" stroke="#7fe0b5" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 107"/></svg><div class="stat"><b id="goal">0/10</b><small>hoy</small></div></div>
+      </div>
+    </div>
+  </header>
+
+  <section class="room band" aria-labelledby="roomT">
+    <div class="wrap">
+      <div class="roomhead">
+        <h2 id="roomT">Sala de servidores</h2>
+        <p>Cada rack es un paso de tu ruta. Cada luz es una lección: apagada sin empezar, coral en curso, amarilla casi, verde dominada.</p>
+      </div>
+      <div class="racks" id="racks"></div>
+    </div>
+  </section>
+  <div class="floor" aria-hidden="true"></div>
+
+  <section class="now band">
+    <div class="wrap nowgrid">
+      <div class="talk">
+        <svg viewBox="0 0 120 160" aria-hidden="true">
+          <ellipse cx="60" cy="153" rx="36" ry="6" fill="#061418" opacity=".7"/>
+          <rect x="44" y="112" width="14" height="38" rx="5" fill="#1b3a45"/>
+          <rect x="62" y="112" width="14" height="38" rx="5" fill="#132e37"/>
+          <path d="M39 146h20v7H37q0-7 2-7z" fill="#eef3f4"/>
+          <path d="M61 146h20q3 0 3 7H61z" fill="#c9d4d8"/>
+          <path d="M32 76q0-20 28-20t28 20v42H32z" fill="#2f7686"/>
+          <path d="M60 56q28 0 28 20v42H66z" fill="#245f6d"/>
+          <path d="M50 57q10 9 20 0" fill="none" stroke="#1d4f5b" stroke-width="3"/>
+          <circle cx="60" cy="36" r="17" fill="#d79b74"/>
+          <path d="M60 19q17 0 17 17q-1 4-3 4q0-13-14-13t-14 13q-2 0-3-4q0-17 17-17z" fill="#20191d"/>
+          <circle cx="54" cy="38" r="2" fill="#20191d"/><circle cx="66" cy="38" r="2" fill="#20191d"/>
+          <path d="M55 45q5 4 10 0" fill="none" stroke="#20191d" stroke-width="2" stroke-linecap="round"/>
+          <path d="M41 38q0-24 19-24t19 24" fill="none" stroke="#ff6f59" stroke-width="4"/>
+          <rect x="36" y="32" width="8" height="13" rx="3" fill="#ff6f59"/><rect x="76" y="32" width="8" height="13" rx="3" fill="#e05a46"/>
+          <path d="M40 44q1 10 12 9" fill="none" stroke="#ff6f59" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="M26 86h68l-4 30H30z" fill="#cfd9dd"/>
+          <path d="M60 86h34l-4 30H60z" fill="#b5c3c8"/>
+          <rect x="31" y="90" width="58" height="21" rx="2" fill="#06181d"/>
+          <text x="36" y="104" font-family="IBM Plex Mono,monospace" font-size="10" fill="#7fe0b5">$ sudo _</text>
+          <circle cx="29" cy="104" r="6" fill="#d79b74"/><circle cx="91" cy="104" r="6" fill="#c98a64"/>
+        </svg>
+        <div class="bubble">
+          <h2 id="nowT">Ahora toca: Redes</h2>
+          <p id="nowP"></p>
+          <p>Con cada guardia cae también algo de <b>Linux</b> y de <b>seguridad</b>.</p>
+        </div>
+      </div>
+      <div class="actions">
+        <button class="big primary" id="bDaily">Guardia diaria<small id="dailyS">10 retos: repasos de hoy y temas nuevos de lo que toca</small></button>
+        <button class="big" id="bFails">Repasar fallos<small id="failsS">Lo que fallaste hace poco</small></button>
+        <button class="big" id="bSubnet">Subredes sin fin<small>Calcula red, difusión y hosts, con vista en binario</small></button>
+        <button class="big" id="bExam">Simulacro tipo test<small>20 preguntas en 24 minutos; los fallos restan</small></button>
+        <button class="big" id="bMan">Manual de bolsillo<small>Fichas de cada comando y cómo pedir ayuda a la terminal</small></button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="foot band">
+    <div class="wrap" style="display:flex;flex-direction:column;gap:6px">
+      <p id="sync">Progreso guardado en este dispositivo.</p>
+      <p>Temario: la ruta de tu guía «Qué estudiar para trabajar en IT en España», cruzada con los roadmaps de <a target="_blank" rel="noopener" href="https://roadmap.sh/linux">Linux</a> y <a target="_blank" rel="noopener" href="https://roadmap.sh/network-engineer">Network Engineer</a> de roadmap.sh. Los ejemplos de la comunidad son de <a target="_blank" rel="noopener" href="https://github.com/tldr-pages/tldr">tldr-pages</a> (CC BY 4.0). Los comandos y salidas de los retos son simulados. Microsoft cambia sus exámenes a menudo: confirma en Microsoft Learn que siguen vigentes.</p>
+    </div>
+  </footer>
+</section>
+
+<section id="zone" hidden>
+  <div class="topbar band"><button class="back" id="zBack">← Sala</button><span id="zM" class="mono" style="color:var(--mute)"></span></div>
+  <div class="zhead band">
+    <div class="wrap">
+      <div>
+        <h2 id="zName">Zona</h2>
+        <p class="what" id="zWhat"></p>
+        <div class="zbtns"><button class="btn primary" id="zAll">Practicar la zona (10 retos)</button><button class="btn" id="zSub" hidden>Subredes sin fin</button></div>
+      </div>
+      <dl class="guide" id="zGuide"></dl>
+    </div>
+  </div>
+  <ul class="lessons band" id="lessons"></ul>
+</section>
+
+<section id="manual" hidden>
+  <div class="topbar band"><button class="back" id="mBack">← Sala</button><span id="mCount" class="mono" style="color:var(--mute)"></span></div>
+  <div class="zhead band" style="--zc:#ffd166">
+    <div class="wrap mhead">
+      <div>
+        <h2>Manual de bolsillo</h2>
+        <p class="what">Las fichas de todos los comandos del juego (qué hacen, cómo funcionan por dentro, cómo leer su sintaxis, sus opciones y sus trampas) y, con el buscador, unos 200 comandos más con ejemplos de la comunidad tldr. Las fichas de Linux incluyen además el extracto real de su página man, en inglés. En el trabajo nadie se los sabe todos de memoria: lo que se aprende es a preguntarle a la propia terminal.</p>
+      </div>
+      <div>
+        <p class="hkt">Cuando no sepas qué hace un comando o en qué orden van sus parámetros:</p>
+        <div class="howask" id="mHow">
+          <button class="hk" data-k="man"><code>man find</code><span>el manual completo</span></button>
+          <button class="hk" data-k="whatis"><code>whatis tar</code><span>qué es, en una línea</span></button>
+          <button class="hk" data-k="apropos"><code>apropos compress</code><span>buscar por palabra clave</span></button>
+          <button class="hk" data-k="cp"><code>cp --help</code><span>resumen de opciones</span></button>
+          <button class="hk" data-k="tldr"><code>tldr tar</code><span>ejemplos prácticos</span></button>
+          <button class="hk" data-k="type"><code>type cd</code><span>¿interno, alias o programa?</span></button>
+          <button class="hk" data-k="Get-Help"><code>Get-Help X -Examples</code><span>ayuda en PowerShell</span></button>
+          <button class="hk" data-k="Get-Member"><code>… | Get-Member</code><span>qué propiedades tiene</span></button>
+          <button class="hk" data-k="ipconfig"><code>ipconfig /?</code><span>ayuda en cmd</span></button>
+          <button class="hk" data-k="az"><code>az vm start --help</code><span>ayuda en Azure CLI</span></button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="band mtools"><div class="wrap"><div class="fchips" id="mFil"></div><input id="mSearch" type="search" placeholder="Buscar comando u opción" aria-label="Buscar en el manual" autocomplete="off"></div></div>
+  <div class="band" style="padding-bottom:40px"><div class="wrap" id="mList"></div><div class="wrap" id="mTl"></div></div>
+</section>
+
+<section id="play" hidden>
+  <div class="pbar"><button class="x" id="pClose" aria-label="Salir al menú">×</button><div class="prog"><i id="pFill"></i></div><span id="pTimer" hidden></span><span id="pCount"></span></div>
+  <div class="pbody" id="pBody"><div class="pin">
+    <p class="kind"><i></i><span id="pKind"></span></p>
+    <h3 id="pQ"></h3>
+    <div id="pArea" class="pin" style="gap:14px;width:100%"></div>
+  </div></div>
+  <div class="pfoot"><div class="in"><button class="btn" id="pMan" hidden>Manual</button><button class="btn" id="pHint">Pista</button><button class="btn primary" id="pCheck" disabled>Comprobar</button></div></div>
+  <div class="sheet" id="pSheet" hidden><div class="in"><h4 id="sTitle"></h4><div id="sBody" class="pin" style="gap:10px;width:100%"></div><div class="smore" id="sMore"></div><button class="btn primary" id="sNext">Continuar</button></div></div>
+</section>
+
+<div id="man" class="man" hidden role="dialog" aria-modal="true" aria-labelledby="manT">
+  <div class="mbar"><b id="manT">Manual</b><span id="manCtx"></span><button class="x" id="manX" aria-label="Cerrar el manual">×</button></div>
+  <div class="mtabs" id="manTabs"></div>
+  <div class="mbody" id="manBody"></div>
+</div>
+
+<section id="done" class="done band" hidden>
+  <div class="wrap">
+    <h2 id="dTitle">Turno terminado</h2>
+    <div class="kpis" id="dKpis"></div>
+    <p id="dNote" style="color:var(--mute)"></p>
+    <div id="dRev"></div>
+    <div class="dbtns"><button class="btn primary" id="dAgain">Otra ronda</button><button class="btn" id="dHome">Volver a la sala</button></div>
+  </div>
+</section>
+
+<noscript><p style="padding:20px">Guardia de sistemas necesita JavaScript para funcionar.</p></noscript>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

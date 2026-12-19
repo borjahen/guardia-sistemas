@@ -1,0 +1,103 @@
+/** Shell en la que se escribe un comando: Linux, PowerShell, cmd de Windows o Azure CLI. */
+export type Shell = "lx" | "ps" | "cmd" | "az";
+
+interface RetoBase {
+  /** Identificador estable: lección y número de orden. No cambia aunque se corrija el texto. */
+  id: string;
+  enunciado: string;
+}
+
+export interface RetoTest extends RetoBase {
+  tipo: "test";
+  correcta: string;
+  falsas: string[];
+  explicacion: string;
+  /** Fichas del manual relacionadas que no se nombran en el texto. */
+  fichas?: string[];
+}
+
+export interface RetoComando extends RetoBase {
+  tipo: "comando";
+  shell?: Exclude<Shell, "lx">;
+  contexto?: string;
+  /** Formas válidas, ya partidas en fichas. La primera es la de referencia. */
+  validos: string[][];
+  trampas: string[];
+  salida?: string;
+  explicacion: string;
+}
+
+export interface RetoOrden extends RetoBase {
+  tipo: "orden";
+  pasos: string[];
+  explicacion: string;
+}
+
+export interface RetoParejas extends RetoBase {
+  tipo: "parejas";
+  parejas: [string, string][];
+  explicacion: string;
+}
+
+export interface PasoCaso {
+  pregunta: string;
+  correcta: string;
+  falsas: string[];
+  explicacion: string;
+  salida?: string;
+}
+
+export interface RetoCaso extends RetoBase {
+  tipo: "caso";
+  ticket: string;
+  pasos: PasoCaso[];
+}
+
+export type Reto = RetoTest | RetoComando | RetoOrden | RetoParejas | RetoCaso;
+
+export interface Leccion {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  /** La lección mezcla preguntas de subredes generadas al vuelo. */
+  subredes?: boolean;
+  retos: Reto[];
+}
+
+export interface Zona {
+  id: string;
+  nombre: string;
+  /** Nombre corto para la placa del rack. */
+  rotulo?: string;
+  pie?: string;
+  color: string;
+  paso: string;
+  que: string;
+  recurso: string;
+  porque: string;
+  lecciones: Leccion[];
+}
+
+export interface Subcomando {
+  resumen: string;
+  subcomandos?: Record<string, string>;
+  opciones?: Record<string, string>;
+}
+
+export interface Ficha {
+  area: Shell;
+  /** Nombre que se enseña cuando la clave lleva prefijo («cmd:ping» → «ping»). */
+  nombre?: string;
+  resumen: string;
+  /** «—» si el comando no existe en esa shell. */
+  sintaxis: string;
+  funcionamiento?: string;
+  /** Clave «-n N»: la opción lleva un valor detrás. */
+  opciones?: Record<string, string>;
+  subcomandos?: Record<string, string | Subcomando>;
+  valores?: Record<string, string>;
+  argumentos?: string[];
+  ejemplos?: [string, string][];
+  ojo?: string;
+  ayuda?: string;
+}

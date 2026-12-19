@@ -1,0 +1,64 @@
+import { LECCION, RETOS } from "./indice";
+import { estado, fallosPendientes, repasosDeHoy, zonasQueTocan } from "./progreso";
+import { generaSubred, type RetoSubred } from "./subredes";
+import { aleatorio, baraja, elige, hoy } from "./util";
+
+/** Un reto del temario por su id, o uno de subredes ya generado. */
+export type Turno = string | RetoSubred;
+export type Modo = "diaria" | "fallos" | "simulacro" | "subredes" | "zona" | "leccion";
+
+export const TAM_RONDA = 10;
+
+export function rondaDiaria(): Turno[] {
+  const sale: string[] = [];
+  const pon = (id: string): void => { if (sale.length < TAM_RONDA && !sale.includes(id)) sale.push(id); };
+  const repasos = repasosDeHoy();
+  const nuevos = (z: string): string[] => RETOS.filter((u) => u.zona.id === z && !estado.retos[u.reto.id] && u.reto.tipo !== "caso").map((u) => u.reto.id);
+  const toca = zonasQueTocan();
+  repasos.slice(0, 5).forEach(pon);
+  nuevos("lx").slice(0, 2).forEach(pon);
+  toca.forEach((z) => nuevos(z).slice(0, toca.length > 1 ? 2 : 4).forEach(pon));
+  nuevos("sec").slice(0, 1).forEach(pon);
+  repasos.slice(5).forEach(pon);
+  for (const z of ["lx", "rd", "win", "inf", "az", "sec"]) nuevos(z).forEach(pon);
+  baraja(RETOS.filter((u) => u.reto.tipo !== "caso")).forEach((u) => pon(u.reto.id));
+  const turnos: Turno[] = baraja(sale);
+  if (toca.includes("rd")) { turnos.pop(); turnos.splice(aleatorio(0, turnos.length), 0, generaSubred()); }
+  return turnos;
+}
+
+export function rondaZona(z: string): Turno[] {
+  const t = hoy();
+  const puntos = (id: string): number => {
+    const r = estado.retos[id];
+    return !r ? 1 + Math.random() : r.toca <= t ? 2 + (5 - r.caja) + Math.random() : Math.random();
+  };
+  const orden = RETOS.filter((u) => u.zona.id === z).map((u) => ({ u, p: puntos(u.reto.id) })).sort((a, b) => b.p - a.p);
+  const sale: string[] = [];
+  let casos = 0;
+  for (const { u } of orden) {
+    if (sale.length >= TAM_RONDA) break;
+    if (u.reto.tipo === "caso" && casos++) continue;
+    sale.push(u.reto.id);
+  }
+  const turnos: Turno[] = baraja(sale);
+  if (z === "rd") { turnos.pop(); turnos.push(generaSubred()); }
+  return turnos;
+}
+
+export function rondaLeccion(id: string): Turno[] {
+  const l = LECCION.get(id)!;
+  const casos = l.retos.filter((r) => r.tipo === "caso").map((r) => r.id);
+  const turnos: Turno[] = [...baraja(l.retos.filter((r) => r.tipo !== "caso").map((r) => r.id)), ...casos];
+  if (l.subredes) for (let i = 0; i < 4; i++) turnos.splice(aleatorio(0, turnos.length), 0, generaSubred());
+  return turnos;
+}
+
+export const rondaFallos = (): Turno[] => baraja(fallosPendientes()).slice(0, 12);
+export const rondaSubredes = (): Turno[] => Array.from({ length: TAM_RONDA }, () => generaSubred());
+
+export function simulacro(): Turno[] {
+  const test: Turno[] = baraja(RETOS.filter((u) => u.reto.tipo === "test")).slice(0, 17).map((u) => u.reto.id);
+  for (let i = 0; i < 3; i++) test.push(generaSubred(elige(["red", "difusion", "hosts", "mascara"])));
+  return baraja(test);
+}

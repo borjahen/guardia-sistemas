@@ -1,0 +1,121 @@
+import { ZONAS } from "../contenido/zonas";
+import type { Leccion, Zona } from "../contenido/tipos";
+import { RETOS, ZONA } from "./indice";
+import { hoy, sumaDias } from "./util";
+
+/** Registro de un reto: caja de repaso (0-5), aciertos, fallos, XP y día en que vuelve a tocar. */
+export interface Registro {
+  caja: number;
+  aciertos: number;
+  fallos: number;
+  xp: number;
+  toca: string;
+}
+
+export interface Estado {
+  version: 1;
+  retos: Record<string, Registro>;
+  /** Retos respondidos cada día. El total de días practicados nunca baja. */
+  dias: Record<string, number>;
+}
+
+const CLAVE = "guardia.progreso.v1";
+/** Días hasta el siguiente repaso según la caja. */
+const INTERVALOS = [0, 1, 3, 7, 14, 30];
+export const RANGOS: [number, string][] = [[0, "En prácticas"], [150, "Soporte N1"], [500, "Soporte N2"], [1200, "Sistemas júnior"], [2500, "Sistemas"], [4500, "Cloud"], [7000, "Seguridad cloud"]];
+
+const esObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const vacio = (): Estado => ({ version: 1, retos: {}, dias: {} });
+
+/** Lee lo guardado sin fiarse de su forma: un dato roto no puede impedir que arranque el juego. */
+export function normaliza(v: unknown): Estado {
+  const e = vacio();
+  if (!esObjeto(v)) return e;
+  const n = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.max(0, x) : 0);
+  if (esObjeto(v.retos)) for (const [id, r] of Object.entries(v.retos)) {
+    if (esObjeto(r)) e.retos[id] = { caja: Math.min(5, n(r.caja)), aciertos: n(r.aciertos), fallos: n(r.fallos), xp: n(r.xp), toca: typeof r.toca === "string" ? r.toca : "" };
+  }
+  if (esObjeto(v.dias)) for (const [d, c] of Object.entries(v.dias)) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && n(c) > 0) e.dias[d] = n(c);
+  return e;
+}
+
+export let estado: Estado = vacio();
+
+export function cargar(): void {
+  try { estado = normaliza(JSON.parse(localStorage.getItem(CLAVE) ?? "null")); } catch { estado = vacio(); }
+}
+
+/** Devuelve false si el navegador no deja guardar (modo privado, sin espacio). */
+export function guardar(): boolean {
+  try { localStorage.setItem(CLAVE, JSON.stringify(estado)); return true; } catch { return false; }
+}
+
+function apuntaDia(): void {
+  const t = hoy();
+  estado.dias[t] = (estado.dias[t] ?? 0) + 1;
+}
+
+/** Apunta la primera respuesta a un reto en la ronda y devuelve la XP ganada. */
+export function registra(id: string, bien: boolean, xp: number): number {
+  const t = hoy();
+  const r: Registro = { ...(estado.retos[id] ?? { caja: 0, aciertos: 0, fallos: 0, xp: 0, toca: "" }) };
+  if (id === "subred") { if (bien) r.aciertos++; else r.fallos++; }
+  else if (bien) {
+    if (!r.toca || r.toca <= t) { r.caja = Math.min(r.caja + 1, 5); r.toca = sumaDias(t, INTERVALOS[r.caja]!); }
+    else xp = Math.min(xp, 2);
+    r.aciertos++;
+  } else { r.caja = Math.max(0, r.caja - 2); r.fallos++; r.toca = t; }
+  r.xp += xp;
+  estado.retos[id] = r;
+  apuntaDia();
+  guardar();
+  return xp;
+}
+
+/** XP de propina por acertar en la repetición un reto ya apuntado. */
+export function propina(id: string, xp: number): void {
+  const r = estado.retos[id];
+  if (r && xp) { r.xp += xp; guardar(); }
+}
+
+export const xpTotal = (): number => Object.values(estado.retos).reduce((a, r) => a + r.xp, 0);
+export const diasPracticados = (): number => Object.keys(estado.dias).length;
+export const hechosHoy = (): number => estado.dias[hoy()] ?? 0;
+
+export function rango(xp: number): { nombre: string; desde: number; hasta?: number; siguiente?: string } {
+  let i = 0;
+  RANGOS.forEach(([min], k) => { if (xp >= min) i = k; });
+  const sig = RANGOS[i + 1];
+  return { nombre: RANGOS[i]![1], desde: RANGOS[i]![0], hasta: sig?.[0], siguiente: sig?.[1] };
+}
+
+export interface Avance { dominio: number; vistos: number; total: number }
+export function avanceLeccion(l: Leccion): Avance {
+  let vistos = 0, suma = 0;
+  for (const { id } of l.retos) {
+    const r = estado.retos[id];
+    if (r) { vistos++; suma += Math.min(r.caja, 3) / 3; }
+  }
+  return { dominio: suma / l.retos.length, vistos, total: l.retos.length };
+}
+export const claseLed = (a: Avance): string => (!a.vistos ? "" : a.dominio >= 0.999 ? "s3" : a.dominio >= 0.5 ? "s2" : "s1");
+export const dominioZona = (z: Zona): number => z.lecciones.reduce((a, l) => a + avanceLeccion(l).dominio, 0) / z.lecciones.length;
+
+/** «Ahora toca» sigue tu progreso: pasas al siguiente paso al dominar el 70 % del actual. */
+export const RUTA = [["rd"], ["win", "inf"], ["az"]];
+export const META = 0.7;
+export function zonasQueTocan(): string[] {
+  for (const g of RUTA) {
+    const faltan = g.filter((z) => dominioZona(ZONA.get(z)!) < META);
+    if (faltan.length) return faltan;
+  }
+  return ["az"];
+}
+
+export const repasosDeHoy = (): string[] =>
+  RETOS.filter(({ reto }) => estado.retos[reto.id] && estado.retos[reto.id]!.toca <= hoy())
+    .sort((a, b) => estado.retos[a.reto.id]!.caja - estado.retos[b.reto.id]!.caja).map((u) => u.reto.id);
+export const fallosPendientes = (): string[] =>
+  RETOS.filter(({ reto }) => { const r = estado.retos[reto.id]; return r && r.fallos > 0 && r.caja <= 1; }).map((u) => u.reto.id);
+
+export const todasLasLecciones = (): Leccion[] => ZONAS.flatMap((z) => z.lecciones);

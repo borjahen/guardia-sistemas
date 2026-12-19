@@ -1,0 +1,5 @@
+/* Botones */
+.btn{min-height:48px;padding:10px 18px;border-radius:12px;border:0;background:var(--pan2);font:700 17px var(--fd);box-shadow:inset 0 -3px 0 #0000003a}
+.btn.primary{background:var(--acc);color:var(--accd)}
+.btn[disabled]{opacity:.4;cursor:default}
+.btn.primary[disabled]{opacity:1;background:var(--pan);color:var(--mute);box-shadow:none}

@@ -1,0 +1,468 @@
+import type { PasoCaso, Reto, RetoCaso, RetoComando, RetoOrden, RetoParejas, RetoTest, Shell } from "../contenido/tipos";
+import { fichasDeReto, nombreFicha } from "../motor/desglose";
+import { fichasDeComando, RETO, ZONA } from "../motor/indice";
+import { propina, registra } from "../motor/progreso";
+import type { Modo, Turno } from "../motor/sesiones";
+import { bitsHTML, generaSubred, type RetoSubred } from "../motor/subredes";
+import { baraja, dos, esc, iguales } from "../motor/util";
+import { correccion } from "./correccion";
+import { abreManual, cierraManual, manualAbierto } from "./manual";
+import { pintaResultado } from "./resultado";
+import { $, mostrar, vista } from "./vistas";
+
+export type RetoEnJuego = Reto | RetoSubred;
+
+export interface Respuesta {
+  reto: RetoEnJuego;
+  bien: boolean;
+  enBlanco: boolean;
+  /** Primera vez que sale en la ronda: es la que cuenta. */
+  primera: boolean;
+  dada: string;
+}
+
+export interface Partida {
+  modo: Modo;
+  /** Zona o lección de la ronda, para poder repetirla. */
+  arg: string | null;
+  turnos: Turno[];
+  i: number;
+  respuestas: Respuesta[];
+  xp: number;
+  vistos: string[];
+  inicio: number;
+  consultas: number;
+}
+
+interface Opcion { texto: string; bien: boolean; blanco?: boolean }
+type Lado = "L" | "R";
+
+/** Lo que pasa en el reto que está en pantalla. */
+interface Mano {
+  cerrado: boolean;
+  pista: boolean;
+  opciones: Opcion[];
+  elegida: number | null;
+  orden: number[];
+  puestas: number[];
+  izquierda: number[];
+  derecha: number[];
+  unidas: number[];
+  fallos: number;
+  marcada: { lado: Lado; i: number } | null;
+  paso: number;
+  casoLimpio: boolean;
+  quedanPasos: boolean;
+}
+
+const TIPOS: Record<RetoEnJuego["tipo"], string> = { test: "Elige la respuesta", comando: "Construye el comando", orden: "Ordena los pasos", parejas: "Empareja", caso: "Caso de soporte", subred: "Subredes" };
+const XP: Record<RetoEnJuego["tipo"], number> = { test: 10, comando: 15, orden: 15, parejas: 15, caso: 25, subred: 10 };
+export const PROMPT: Record<Shell, string> = { lx: "admin@srv01:~$", ps: "PS C:\\>", cmd: "C:\\>", az: "admin@Azure:~$" };
+const COLORES = ["#7fe0b5", "#ffd166", "#6cc3ff", "#ff8a73", "#c9a7ff", "#9be15d"];
+const MINUTOS_SIMULACRO = 24;
+const CLAVE_PARTIDA = "guardia.partida.v1";
+
+let P: Partida | null = null;
+let A: Mano;
+let reloj: ReturnType<typeof setInterval> | undefined;
+let alSalir: () => void = () => {};
+
+const area = (): HTMLElement => $("#pArea");
+const boton = (s: string): HTMLButtonElement => $<HTMLButtonElement>(s);
+const esExamen = (): boolean => P?.modo === "simulacro";
+
+function actual(): RetoEnJuego {
+  const t = P!.turnos[P!.i]!;
+  return typeof t === "string" ? RETO.get(t)!.reto : t;
+}
+
+/* ---------- la ronda ---------- */
+export function empieza(modo: Modo, turnos: Turno[], arg: string | null = null): void {
+  if (!turnos.length) return;
+  P = { modo, arg, turnos, i: 0, respuestas: [], xp: 0, vistos: [], inicio: Date.now(), consultas: 0 };
+  abrePartida();
+}
+
+function abrePartida(): void {
+  mostrar("play");
+  clearInterval(reloj);
+  $("#pTimer").hidden = true;
+  if (esExamen()) arrancaReloj();
+  pintaReto();
+}
+
+function guardaPartida(): void {
+  try {
+    if (P) localStorage.setItem(CLAVE_PARTIDA, JSON.stringify({ ...P, respuestas: P.respuestas.map((r) => ({ ...r, reto: r.reto.tipo === "subred" ? r.reto : r.reto.id })) }));
+    else localStorage.removeItem(CLAVE_PARTIDA);
+  } catch { /* sin almacenamiento, la ronda solo vive en esta pestaña */ }
+}
+
+/** Continúa la ronda que quedó a medias al recargar o cerrar. */
+export function reanuda(): boolean {
+  try {
+    const g = JSON.parse(localStorage.getItem(CLAVE_PARTIDA) ?? "null");
+    if (!g || !Array.isArray(g.turnos) || !Array.isArray(g.respuestas)) return false;
+    const vale = (t: Turno): boolean => (typeof t === "string" ? RETO.has(t) : t?.tipo === "subred");
+    if (!g.turnos.length || !g.turnos.every(vale) || !(g.i >= 0 && g.i < g.turnos.length)) return false;
+    P = { ...g, respuestas: g.respuestas.map((r: { reto: Turno }) => ({ ...r, reto: typeof r.reto === "string" ? RETO.get(r.reto)!.reto : r.reto })) };
+  } catch { return false; }
+  abrePartida();
+  return true;
+}
+export const modoEnJuego = (): { modo: Modo; arg: string | null } | null => P && { modo: P.modo, arg: P.arg };
+
+function arrancaReloj(): void {
+  const tic = (): void => {
+    if (!P || !esExamen()) { clearInterval(reloj); return; }
+    const queda = Math.max(0, MINUTOS_SIMULACRO * 60_000 - (Date.now() - P.inicio));
+    $("#pTimer").hidden = false;
+    $("#pTimer").textContent = `${Math.floor(queda / 60_000)}:${dos(Math.floor(queda / 1000) % 60)}`;
+    if (!queda) termina();
+  };
+  reloj = setInterval(tic, 1000);
+  tic();
+}
+
+export function abandona(): void {
+  clearInterval(reloj);
+  P = null;
+  guardaPartida();
+  alSalir();
+}
+
+function termina(): void {
+  clearInterval(reloj);
+  const p = P;
+  if (!p) return;
+  P = null;
+  guardaPartida();
+  pintaResultado(p);
+  mostrar("done");
+}
+
+function siguiente(): void {
+  if (!P) return;
+  if (A.quedanPasos) {
+    A.quedanPasos = false;
+    A.paso++;
+    $("#pSheet").hidden = true;
+    pintaPaso(actual() as RetoCaso);
+    $("#pBody").scrollTop = 0;
+    return;
+  }
+  P.i++;
+  if (P.i >= P.turnos.length) termina(); else pintaReto();
+}
+
+/* ---------- pintar un reto ---------- */
+function pintaReto(): void {
+  if (!P) return;
+  guardaPartida();
+  const r = actual(), examen = esExamen();
+  A = { cerrado: false, pista: false, opciones: [], elegida: null, orden: [], puestas: [], izquierda: [], derecha: [], unidas: [], fallos: 0, marcada: null, paso: 0, casoLimpio: true, quedanPasos: false };
+  const zona = r.tipo === "subred" ? ZONA.get("rd")! : RETO.get(r.id)!.zona;
+  document.documentElement.style.setProperty("--zc", zona.color);
+  $("#pSheet").hidden = true;
+  $("#pFill").style.width = `${(P.i / P.turnos.length) * 100}%`;
+  $("#pCount").textContent = `${P.i + 1}/${P.turnos.length}`;
+  $("#pKind").textContent = `${zona.nombre} · ${examen ? "Simulacro" : TIPOS[r.tipo]}`;
+  $("#pQ").textContent = r.tipo === "subred" && !examen ? r.corto : r.enunciado;
+  $("#pQ").hidden = r.tipo === "caso";
+  $("#pHint").hidden = examen || r.tipo === "caso";
+  boton("#pHint").disabled = false;
+  const ok = boton("#pCheck");
+  ok.hidden = r.tipo === "parejas";
+  ok.disabled = true;
+  ok.textContent = "Comprobar";
+  switch (r.tipo) {
+    case "test": A.opciones = creaOpciones(r); pintaOpciones(); break;
+    case "subred": pintaSubred(r); break;
+    case "comando": A.orden = baraja(fichasDeComando(r).map((_, i) => i)); pintaTerminal(r); break;
+    case "orden":
+      do A.orden = baraja(r.pasos.map((_, i) => i)); while (A.orden.every((v, i) => v === i));
+      pintaOrden(r);
+      break;
+    case "parejas":
+      A.izquierda = baraja(r.parejas.map((_, i) => i));
+      A.derecha = baraja(r.parejas.map((_, i) => i));
+      pintaParejas(r);
+      break;
+    case "caso": pintaPaso(r); break;
+  }
+  ajustaBotonManual();
+  $("#pBody").scrollTop = 0;
+}
+
+/** Textos que el jugador tiene delante, en su orden barajado. */
+function aLaVista(r: Reto): string[] {
+  switch (r.tipo) {
+    case "test": case "caso": return A.opciones.map((o) => o.texto);
+    case "comando": { const f = fichasDeComando(r); return A.orden.map((i) => f[i]!); }
+    case "orden": return A.orden.map((i) => r.pasos[i]!);
+    case "parejas": return [...A.izquierda.map((i) => r.parejas[i]![0]), ...A.derecha.map((i) => r.parejas[i]![1])];
+  }
+}
+function fichasAhora(): string[] {
+  const r = actual();
+  return r.tipo === "subred" ? [] : fichasDeReto(r, { despues: A.cerrado, paso: A.paso, visible: aLaVista(r) });
+}
+const marcasAhora = (): string[] => { const r = actual(); return r.tipo === "comando" ? fichasDeComando(r) : []; };
+function ajustaBotonManual(): void { $("#pMan").hidden = esExamen() || !fichasAhora().length; }
+
+function consultaManual(primera?: string): void {
+  if (!P) return;
+  P.consultas++;
+  abreManual(fichasAhora(), marcasAhora(), { primera, contexto: "Consultarlo no resta XP: es lo que harás en el trabajo." });
+}
+
+/* opciones: tipo test, subredes y casos */
+function creaOpciones(r: Pick<RetoTest, "correcta" | "falsas">): Opcion[] {
+  const o: Opcion[] = baraja([{ texto: r.correcta, bien: true }, ...r.falsas.map((texto) => ({ texto, bien: false }))]);
+  if (esExamen()) o.push({ texto: "Dejar en blanco (no resta)", bien: false, blanco: true });
+  return o;
+}
+const opcionesHTML = (): string => `<div class="opts" role="group" aria-label="Opciones">${A.opciones.map((o, i) => `<button class="opt${o.blanco ? " blank" : ""}" data-i="${i}" aria-pressed="false"><span class="n">${i + 1}</span><span>${esc(o.texto)}</span></button>`).join("")}</div>`;
+const botonesOpcion = (): HTMLButtonElement[] => [...area().querySelectorAll<HTMLButtonElement>(".opt")];
+
+function pintaOpciones(antes = "", despues = ""): void {
+  area().innerHTML = antes + opcionesHTML() + despues;
+  for (const b of botonesOpcion()) b.addEventListener("click", () => {
+    if (A.cerrado) return;
+    A.elegida = Number(b.dataset.i);
+    for (const x of botonesOpcion()) { x.classList.toggle("sel", x === b); x.setAttribute("aria-pressed", String(x === b)); }
+    boton("#pCheck").disabled = false;
+  });
+}
+function corrigeOpciones(): void {
+  for (const b of botonesOpcion()) {
+    const i = Number(b.dataset.i);
+    b.disabled = true;
+    if (A.opciones[i]!.bien) b.classList.add("good");
+    else if (i === A.elegida) b.classList.add("bad");
+  }
+}
+
+function pintaSubred(r: RetoSubred): void {
+  A.opciones = creaOpciones(r);
+  // En el simulacro no hay ayudas: ni la IP en grande ni la vista en binario.
+  if (esExamen()) { pintaOpciones(); return; }
+  pintaOpciones(`<p class="subip">${esc(r.grande)}</p>`, `<div class="tools"><span>¿Atascado? Mira los bits.</span><button id="bitsB" aria-expanded="false">Ver en binario</button></div><div id="bitsV" hidden>${bitsHTML(r.ip, r.prefijo)}</div>`);
+  $("#bitsB").addEventListener("click", () => {
+    const v = $("#bitsV");
+    v.hidden = !v.hidden;
+    $("#bitsB").setAttribute("aria-expanded", String(!v.hidden));
+    $("#bitsB").textContent = v.hidden ? "Ver en binario" : "Ocultar binario";
+  });
+}
+
+/* construir un comando con fichas */
+const construido = (r: RetoComando): string[] => { const f = fichasDeComando(r); return A.puestas.map((i) => f[i]!); };
+function pintaTerminal(r: RetoComando): void {
+  const f = fichasDeComando(r);
+  area().innerHTML = `<div class="term">${r.contexto ? `<pre>${esc(r.contexto)}</pre>` : ""}<div class="cl"><span class="pr">${esc(PROMPT[r.shell ?? "lx"])}</span>${A.puestas.map((pi, k) => `<button class="tk" data-k="${k}" aria-label="Quitar ${esc(f[pi])}">${esc(f[pi])}</button>`).join("")}<i class="cur"></i></div></div>
+    <div class="tools"><span>Toca las fichas en orden. Toca una del terminal para quitarla.</span><button id="tClr"${A.puestas.length ? "" : " disabled"}>Borrar</button></div>
+    <div class="pool">${A.orden.map((pi) => `<button class="chip" data-p="${pi}"${A.puestas.includes(pi) ? " disabled" : ""}>${esc(f[pi])}</button>`).join("")}</div>`;
+  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); pintaTerminal(r); };
+  area().querySelectorAll<HTMLElement>(".chip").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.push(Number(b.dataset.p)))));
+  area().querySelectorAll<HTMLElement>(".tk").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.splice(Number(b.dataset.k), 1))));
+  $("#tClr").addEventListener("click", cambia(() => { A.puestas = []; }));
+  boton("#pCheck").disabled = !A.puestas.length || A.cerrado;
+}
+
+/* ordenar pasos */
+function pintaOrden(r: RetoOrden): void {
+  area().innerHTML = `<div class="slots">${A.puestas.map((oi, k) => `<button class="slot" data-k="${k}">${esc(r.pasos[oi])}</button>`).join("")}</div>
+    <div class="opool">${A.orden.map((oi) => `<button class="oitem" data-o="${oi}"${A.puestas.includes(oi) ? " disabled" : ""}>${esc(r.pasos[oi])}</button>`).join("")}</div>`;
+  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); pintaOrden(r); };
+  area().querySelectorAll<HTMLElement>(".oitem").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.push(Number(b.dataset.o)))));
+  area().querySelectorAll<HTMLElement>(".slot").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.splice(Number(b.dataset.k), 1))));
+  boton("#pCheck").disabled = A.puestas.length !== r.pasos.length || A.cerrado;
+}
+
+/* emparejar */
+function pintaParejas(r: RetoParejas): void {
+  const celda = (lado: Lado, i: number): string => {
+    const d = A.unidas.indexOf(i), sel = A.marcada?.lado === lado && A.marcada.i === i;
+    return `<button class="mi${lado === "L" ? " k" : ""}${d >= 0 ? " done" : ""}${sel ? " sel" : ""}" data-s="${lado}" data-i="${i}"${d >= 0 ? " disabled" : ""}>${d >= 0 ? `<span class="pc" style="background:${COLORES[d % COLORES.length]}"></span>` : ""}${esc(r.parejas[i]![lado === "L" ? 0 : 1])}</button>`;
+  };
+  area().innerHTML = `<div class="mgrid"><div class="mcol">${A.izquierda.map((i) => celda("L", i)).join("")}</div><div class="mcol">${A.derecha.map((i) => celda("R", i)).join("")}</div></div><p class="tools"><span>Toca uno de cada columna para unirlos.${A.fallos ? ` Fallos: ${A.fallos}.` : ""}</span></p>`;
+  area().querySelectorAll<HTMLElement>(".mi").forEach((b) => b.addEventListener("click", () => tocaPareja(r, b.dataset.s as Lado, Number(b.dataset.i))));
+}
+function tocaPareja(r: RetoParejas, lado: Lado, i: number): void {
+  if (A.cerrado) return;
+  const otra = A.marcada;
+  if (!otra || otra.lado === lado) { A.marcada = { lado, i }; pintaParejas(r); return; }
+  A.marcada = null;
+  if (otra.i === i) { A.unidas.push(i); pintaParejas(r); if (A.unidas.length === r.parejas.length) comprueba(); return; }
+  A.fallos++;
+  pintaParejas(r);
+  area().querySelectorAll(`.mi[data-s="${lado}"][data-i="${i}"], .mi[data-s="${otra.lado}"][data-i="${otra.i}"]`).forEach((b) => b.classList.add("bad"));
+  vibra();
+}
+
+/* casos de soporte, paso a paso */
+const pasoActual = (r: RetoCaso): PasoCaso => r.pasos[A.paso]!;
+function pintaPaso(r: RetoCaso): void {
+  const s = pasoActual(r);
+  A.opciones = creaOpciones(s);
+  A.elegida = null;
+  A.cerrado = false;
+  pintaOpciones(`<div class="ticket"><div class="th"><span>Ticket</span>Paso ${A.paso + 1} de ${r.pasos.length}</div><b>${esc(r.enunciado)}</b><p>${esc(r.ticket)}</p><div class="dots">${r.pasos.map((_, i) => `<i class="${i < A.paso ? "d" : i === A.paso ? "c" : ""}"></i>`).join("")}</div></div><p class="sq">${esc(s.pregunta)}</p>`);
+  boton("#pCheck").disabled = true;
+  ajustaBotonManual();
+}
+
+/* ---------- pista ---------- */
+function quitaFalsas(cuantas: number): void {
+  for (const b of baraja(botonesOpcion().filter((x) => !x.disabled && !A.opciones[Number(x.dataset.i)]!.bien)).slice(0, cuantas)) {
+    b.classList.add("gone");
+    b.classList.remove("sel");
+    b.disabled = true;
+    if (A.elegida === Number(b.dataset.i)) { A.elegida = null; boton("#pCheck").disabled = true; }
+  }
+}
+function ponSiguienteFicha(r: RetoComando): void {
+  const f = fichasDeComando(r), bueno = r.validos[0]!;
+  let k = 0;
+  while (k < A.puestas.length && f[A.puestas[k]!] === bueno[k]) k++;
+  A.puestas = A.puestas.slice(0, k);
+  const i = f.findIndex((t, idx) => t === bueno[k] && !A.puestas.includes(idx));
+  if (i >= 0) A.puestas.push(i);
+  pintaTerminal(r);
+}
+function ponSiguientePaso(r: RetoOrden): void {
+  let k = 0;
+  while (k < A.puestas.length && A.puestas[k] === k) k++;
+  A.puestas = A.puestas.slice(0, k);
+  if (k < r.pasos.length) A.puestas.push(k);
+  pintaOrden(r);
+}
+function uneUna(r: RetoParejas): void {
+  A.unidas.push(r.parejas.findIndex((_, n) => !A.unidas.includes(n)));
+  A.marcada = null;
+  pintaParejas(r);
+  if (A.unidas.length === r.parejas.length) comprueba();
+}
+function pista(): void {
+  const r = actual();
+  if (A.cerrado || A.pista) return;
+  A.pista = true;
+  boton("#pHint").disabled = true;
+  if (r.tipo === "test" || r.tipo === "subred") quitaFalsas(Math.max(1, r.falsas.length - 1));
+  else if (r.tipo === "comando") ponSiguienteFicha(r);
+  else if (r.tipo === "orden") ponSiguientePaso(r);
+  else if (r.tipo === "parejas") uneUna(r);
+}
+
+/* ---------- corregir ---------- */
+function comprueba(): void {
+  if (!P || A.cerrado) return;
+  const r = actual();
+  switch (r.tipo) {
+    case "test": case "subred": {
+      if (A.elegida === null) return;
+      const o = A.opciones[A.elegida]!;
+      corrigeOpciones();
+      cierra(o.bien, !!o.blanco);
+      break;
+    }
+    case "comando": cierra(r.validos.some((v) => iguales(v, construido(r)))); break;
+    case "orden": if (A.puestas.length === r.pasos.length) cierra(A.puestas.every((v, i) => v === i)); break;
+    case "parejas": cierra(A.fallos === 0); break;
+    case "caso": compruebaPaso(r); break;
+  }
+}
+
+function compruebaPaso(r: RetoCaso): void {
+  if (A.elegida === null) return;
+  const s = pasoActual(r), bien = A.opciones[A.elegida]!.bien;
+  if (!bien) A.casoLimpio = false;
+  corrigeOpciones();
+  const cuerpo = (bien ? "" : `<div class="ans"><small>Lo más correcto</small>${esc(s.correcta)}</div>`) + `<p class="ex">${esc(s.explicacion)}</p>` + (s.salida ? `<div class="term"><pre>${esc(s.salida)}</pre></div>` : "");
+  if (A.paso < r.pasos.length - 1) {
+    A.quedanPasos = true;
+    A.cerrado = true;
+    hoja(bien, bien ? "Bien visto" : "Así no", cuerpo);
+    if (!bien) vibra();
+    return;
+  }
+  cierra(A.casoLimpio, false, { cuerpo, ultimoBien: bien });
+}
+
+function cierra(bien: boolean, enBlanco = false, caso?: { cuerpo: string; ultimoBien: boolean }): void {
+  const p = P!, r = actual(), clave = r.tipo === "subred" ? `g${p.i}` : r.id;
+  const primera = !p.vistos.includes(clave);
+  if (primera) p.vistos.push(clave);
+  A.cerrado = true;
+  let xp = bien ? (primera ? XP[r.tipo] : 3) : 0;
+  if (bien && A.pista) xp = Math.ceil(xp / 2);
+  if (primera) xp = registra(r.id, bien, xp);
+  else if (bien) propina(r.id, xp);
+  p.xp += xp;
+  p.respuestas.push({ reto: r, bien, enBlanco, primera, dada: loQueDijo(r) });
+  if (esExamen()) { setTimeout(siguiente, 120); return; }
+  // Lo fallado vuelve al final de la ronda (en subredes, con otros números).
+  if (!bien && primera) p.turnos.push(r.tipo === "subred" ? generaSubred(r.clase) : r.id);
+  const puntos = xp ? `+${xp} XP` : "";
+  if (r.tipo === "caso") hoja(bien, bien ? ["Caso resuelto", puntos].filter(Boolean).join(" · ") : caso!.ultimoBien ? "Caso cerrado, con algún tropiezo" : "Así no", caso!.cuerpo + (bien ? "" : `<p class="ex">Lo repetirás al final de la ronda.</p>`));
+  else hoja(bien, bien ? `¡Bien! ${puntos}` : "No era eso", correccion(r, bien, { construido: r.tipo === "comando" ? construido(r) : [], fallos: A.fallos, volvera: primera }));
+  if (!bien) vibra();
+}
+
+function loQueDijo(r: RetoEnJuego): string {
+  if (r.tipo === "test" || r.tipo === "subred") return A.elegida === null ? "" : A.opciones[A.elegida]!.texto;
+  return r.tipo === "comando" ? construido(r).join(" ") : "";
+}
+
+function hoja(bien: boolean, titulo: string, cuerpo: string): void {
+  const s = $("#pSheet");
+  s.hidden = false;
+  s.scrollTop = 0;
+  s.classList.toggle("ko", !bien);
+  $("#sTitle").textContent = titulo;
+  $("#sBody").innerHTML = cuerpo;
+  const ks = fichasAhora();
+  $("#sMore").innerHTML = ks.length ? `<small>En el manual:</small>${ks.slice(0, 6).map((k) => `<button class="chipm" data-k="${esc(k)}">${esc(nombreFicha(k))}</button>`).join("")}` : "";
+  boton("#pCheck").disabled = true;
+  setTimeout(() => $("#sNext").focus({ preventScroll: true }), 50);
+}
+
+function vibra(): void { try { navigator.vibrate?.(60); } catch { /* no disponible */ } }
+
+/* ---------- eventos ---------- */
+function teclado(e: KeyboardEvent): void {
+  if (manualAbierto()) { if (e.key === "Escape") { e.preventDefault(); cierraManual(); } return; }
+  if (vista() !== "play" || !P || e.ctrlKey || e.metaKey || e.altKey) return;
+  const destino = e.target instanceof HTMLElement ? e.target.closest("button") : null;
+  if (e.key === "Escape") { abandona(); return; }
+  if (!$("#pSheet").hidden) {
+    if (e.key === "Enter" && !destino?.classList.contains("chipm")) { e.preventDefault(); siguiente(); }
+    return;
+  }
+  if (/^[1-9]$/.test(e.key)) {
+    const b = botonesOpcion()[Number(e.key) - 1];
+    if (b && !b.disabled) b.click();
+  } else if (e.key === "Enter") {
+    // Con el foco en una ficha u opción sin elegir, Intro la pulsa; en otro sitio, comprueba.
+    if (destino && !destino.classList.contains("sel")) return;
+    e.preventDefault();
+    if (!boton("#pCheck").disabled && !boton("#pCheck").hidden) comprueba();
+  } else if (e.key === "Backspace" && A.puestas.length && !A.cerrado) {
+    const r = actual();
+    e.preventDefault();
+    A.puestas.pop();
+    if (r.tipo === "comando") pintaTerminal(r); else if (r.tipo === "orden") pintaOrden(r);
+  }
+}
+
+export function conectaJuego(salir: () => void): void {
+  alSalir = salir;
+  $("#pCheck").addEventListener("click", comprueba);
+  $("#pHint").addEventListener("click", pista);
+  $("#pMan").addEventListener("click", () => consultaManual());
+  $("#sNext").addEventListener("click", siguiente);
+  $("#sMore").addEventListener("click", (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>(".chipm"); if (c) consultaManual(c.dataset.k); });
+  $("#pClose").addEventListener("click", abandona);
+  document.addEventListener("keydown", teclado);
+}
