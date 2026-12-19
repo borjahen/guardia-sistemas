@@ -115,6 +115,7 @@ function abrePartida(): void {
   mostrar("play");
   clearInterval(reloj);
   $("#pTimer").hidden = true;
+  if (__CLAUDE__) document.body.classList.toggle("en-examen", esExamen());
   if (esExamen()) arrancaReloj();
   pintaReto();
 }
@@ -591,6 +592,26 @@ function teclado(e: KeyboardEvent): void {
     A.puestas.pop();
     sinPerderElFoco(() => { if (r.tipo === "comando") pintaTerminal(r); else if (r.tipo === "orden") pintaOrden(r); });
   }
+}
+
+/* ---------- lo que hay en pantalla, para poder preguntar por ello ---------- */
+export type EnJuego =
+  | { que: "tarjeta"; clave: string }
+  | { que: "reto"; turno: string; reto: RetoEnJuego; tema: string; corregido: boolean; bien: boolean; opciones: string[]; elegida: string; puesto: string[]; uniones: string[]; fallos: number; paso: number };
+/** null fuera de una ronda y durante el simulacro, en el que no hay ayudas. */
+export function enJuego(): EnJuego | null {
+  if (!P || esExamen()) return null;
+  if (ensenando) return { que: "tarjeta", clave: ensenando };
+  const r = actual(), elegida = A.elegida === null ? undefined : A.opciones[A.elegida], corregido = A.cerrado;
+  return {
+    que: "reto", turno: `${P.inicio}.${P.i}.${A.paso}`, reto: r, corregido, fallos: A.fallos, paso: A.paso,
+    tema: r.tipo === "subred" ? "Redes · Subredes" : `${RETO.get(r.id)!.zona.nombre} · ${RETO.get(r.id)!.leccion.nombre}`,
+    bien: corregido && (r.tipo === "caso" ? !!elegida?.bien : !!P.respuestas.at(-1)?.bien),
+    opciones: r.tipo === "subred" ? A.opciones.map((o) => o.texto) : aLaVista(r),
+    elegida: elegida?.texto ?? "",
+    puesto: r.tipo === "comando" ? construido(r) : r.tipo === "orden" ? A.puestas.map((i) => r.pasos[i]!) : [],
+    uniones: r.tipo === "parejas" ? A.unidas.map((i) => r.parejas[i]!.join(" = ")) : [],
+  };
 }
 
 export function conectaJuego(salir: () => void): void {

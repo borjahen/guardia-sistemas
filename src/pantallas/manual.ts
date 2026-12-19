@@ -106,6 +106,9 @@ export async function rellenaFicha(raiz: HTMLElement): Promise<void> {
 }
 
 /* ---------- panel de manual, encima de un reto ---------- */
+let abierta: { clave: string; tarjeta: boolean } | null = null;
+/** Ficha o explicación abierta en el panel. */
+export const enManual = (): { clave: string; tarjeta: boolean } | null => (manualAbierto() ? abierta : null);
 let claves: readonly string[] = [], marcas: readonly string[] = [], focoPrevio: HTMLElement | null = null;
 
 export function abreManual(ks: readonly string[], hl: readonly string[] = [], opts: { primera?: string; contexto?: string } = {}): void {
@@ -117,6 +120,7 @@ export function abreManual(ks: readonly string[], hl: readonly string[] = [], op
 }
 
 function ensenaFicha(k: string): void {
+  abierta = { clave: k, tarjeta: false };
   $("#manTabs").innerHTML = claves.map((x) => `<button class="mtab${x === k ? " on" : ""}" data-k="${esc(x)}">${esc(nombreFicha(x))}</button>`).join("");
   $("#manTabs").hidden = claves.length < 2;
   const cuerpo = $("#manBody");
@@ -128,6 +132,7 @@ function ensenaFicha(k: string): void {
 /** Explicación de un comando en el mismo panel, sin salir de donde se está. Cuenta como vista. */
 export function abreExplicacion(k: string): void {
   if (!explicacion(k)) return;
+  abierta = { clave: k, tarjeta: true };
   claves = [k];
   marcas = [];
   abrePanel("");

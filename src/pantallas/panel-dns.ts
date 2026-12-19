@@ -24,6 +24,7 @@ const TTL: [number, string][] = [[300, "5 minutos"], [3600, "1 hora"], [14400, "
 const TIPOS: TipoDns[] = ["A", "CNAME", "MX"];
 const cuanto = (s: number): string => TTL.find(([n]) => n === s)?.[1] ?? `${s} s`;
 export const panelAbierto = (): boolean => A !== null;
+export const enPanel = (): { zona: string; m: Maquina } | null => A && { zona: A.zona, m: A.m };
 
 export function abrePanel(o: Abierto): void {
   A = o;

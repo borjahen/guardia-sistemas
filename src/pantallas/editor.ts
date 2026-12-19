@@ -16,6 +16,9 @@ const txt = (): HTMLTextAreaElement => $<HTMLTextAreaElement>("#edTxt");
 const mensaje = (t: string): void => { $("#edMsg").textContent = t; };
 const cambiado = (): boolean => !!A?.guarda && txt().value !== A.original;
 export const editorAbierto = (): boolean => A !== null;
+/** Lo que se está leyendo o editando, con la línea del cursor. */
+export const enEditor = (): { titulo: string; texto: string; linea: number; soloLectura: boolean; sinGuardar: boolean } | null =>
+  A && { titulo: A.titulo, texto: txt().value, linea: txt().value.slice(0, txt().selectionStart).split("\n").length, soloLectura: !A.guarda, sinGuardar: cambiado() };
 
 export function abreEditor(o: { titulo: string; texto: string; aviso?: string; linea?: number; guarda: Abierto["guarda"]; cierra: () => void }): void {
   A = { titulo: o.titulo, original: o.texto, guarda: o.guarda, cierra: o.cierra };

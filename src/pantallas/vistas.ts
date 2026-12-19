@@ -12,7 +12,7 @@ export const vista = (): Vista => actual;
 
 /** Con un diálogo abierto, lo de detrás no recibe foco ni toques. */
 export function fondoInerte(dialogo: HTMLElement, si: boolean): void {
-  for (const h of dialogo.parentElement!.children) if (h !== dialogo && h instanceof HTMLElement && h.tagName !== "SCRIPT" && h.id !== "anuncio" && h.id !== "pregunta") h.inert = si;
+  for (const h of dialogo.parentElement!.children) if (h !== dialogo && h instanceof HTMLElement && h.tagName !== "SCRIPT" && h.id !== "anuncio" && h.id !== "pregunta" && !(__CLAUDE__ && h.id === "chat")) h.inert = si;
 }
 /** Para lectores de pantalla: dice algo sin mover el foco. */
 export function anuncia(texto: string): void {
@@ -21,7 +21,7 @@ export function anuncia(texto: string): void {
   setTimeout(() => { a.textContent = texto; }, 60);
 }
 /** Entrada propia en el historial, para que Atrás no cierre el juego. */
-export function retieneAtras(): void { if (!history.state?.guardia) history.pushState({ guardia: true }, ""); }
+export function retieneAtras(): void { try { if (!history.state?.guardia) history.pushState({ guardia: true }, ""); } catch { /* en un marco aislado no se puede: «atrás» no pasa por el juego */ } }
 
 export function mostrar(v: Vista): void {
   for (const s of VISTAS) $(`#${s}`).hidden = s !== v;

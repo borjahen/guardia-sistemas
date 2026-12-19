@@ -367,6 +367,13 @@ export function cierraTerminal(volver = true): void {
   if (volver) alSalir();
 }
 
+/** Todo lo de la avería en pantalla, para poder preguntar por ella. `p` falta cuando ya está cerrada. */
+export const enTerminal = (): { a: Averia; p: Readonly<Partida> | null; paso: number; pistas: string[]; resuelta: boolean; escribiendo: string } | null => {
+  if (vista() !== "term" || !a) return null;
+  const paso = P ? pasoActual() : -1;
+  return { a, p: P, paso, pistas: P && paso >= 0 ? a.pasos[paso]!.pistas.slice(0, pistasVistas(paso)) : [], resuelta: !P || !!P.revision?.limpia, escribiendo: entrada().value };
+};
+
 function teclas(e: KeyboardEvent): void {
   const i = entrada();
   if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); historial(e.key === "ArrowUp" ? -1 : 1); }

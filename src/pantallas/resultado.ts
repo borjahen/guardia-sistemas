@@ -16,7 +16,15 @@ function solucionCorta(r: RetoEnJuego): string {
   }
 }
 
+let ultima: Partida | null = null;
+/** Los retos del repaso, en el orden en que salen en la lista, con lo que contestó el jugador. */
+export const enRepaso = (): { reto: RetoEnJuego; dada: string; bien: boolean; contestada: boolean }[] =>
+  !ultima ? [] : ultima.modo === "simulacro"
+    ? ultima.turnos.map((t, i) => { const r = ultima!.respuestas[i]; return { reto: typeof t === "string" ? RETO.get(t)!.reto : t, dada: r?.dada ?? "", bien: !!r?.bien, contestada: !!r && !r.enBlanco }; })
+    : ultima.respuestas.filter((r) => r.primera && !r.bien).map((r) => ({ reto: r.reto, dada: r.dada, bien: false, contestada: true }));
+
 export function pintaResultado(p: Partida): void {
+  if (__CLAUDE__) ultima = p;
   if (p.modo === "simulacro") { pintaSimulacro(p); return; }
   const primeras = p.respuestas.filter((r) => r.primera), bien = primeras.filter((r) => r.bien).length;
   const dias = diasPracticados(), hoy = hechosHoy();

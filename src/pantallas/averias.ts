@@ -61,6 +61,9 @@ export function atrasEnAveria(): boolean {
   return true;
 }
 
+/** Explicación previa en pantalla. */
+export const enPrevia = (): string | null => (vista() === "previa" ? (pendientes[0] ?? null) : null);
+
 let conectado = false;
 export function conectaAverias(): void {
   if (conectado) return;
