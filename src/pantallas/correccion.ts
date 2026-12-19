@@ -1,5 +1,6 @@
 import type { RetoCaso } from "../contenido/tipos";
 import { desglosa, partesSobrantes, type Parte } from "../motor/desglose";
+import { formaValida, salidaDe } from "../motor/equivalentes";
 import { explicaSubred } from "../motor/subredes";
 import { esc } from "../motor/util";
 import { PROMPT, type RetoEnJuego } from "./juego";
@@ -15,8 +16,9 @@ export function correccion(r: Exclude<RetoEnJuego, RetoCaso>, bien: boolean, d: 
     case "test": case "subred": if (!bien) h = respuesta("Respuesta correcta", esc(r.correcta)); break;
     case "comando": {
       const sh = r.shell ?? "lx", bueno = r.validos[0]!, puesto = bien ? d.construido : bueno, cmd = puesto.join(" ");
+      const salida = salidaDe(r, formaValida(r, puesto) ?? bueno);
       if (!bien) h += respuesta("Comando correcto", `<code>${esc(cmd)}</code>${r.validos.length > 1 ? `<br><small style="margin-top:6px">También vale: ${r.validos.slice(1).map((o) => `<code>${esc(o.join(" "))}</code>`).join(" ")}</small>` : ""}`);
-      h += `<div class="term"><div class="cl"><span class="pr">${esc(PROMPT[sh])}</span><span>${esc(cmd)}</span></div><pre>${esc(r.salida ?? "(sin salida: si todo va bien, muchos comandos no dicen nada)")}</pre></div>`;
+      h += `<div class="term"><div class="cl"><span class="pr">${esc(PROMPT[sh])}</span><span>${esc(cmd)}</span></div>${salida === null ? "" : `<pre>${esc(salida ?? "(sin salida: si todo va bien, muchos comandos no dicen nada)")}</pre>`}</div>`;
       h += `<h5 class="sh">Qué hace cada parte</h5>${partesHTML(desglosa(puesto, sh))}`;
       const sobran = bien ? [] : partesSobrantes(d.construido, bueno, sh);
       if (sobran.length) h += `<h5 class="sh">Lo que pusiste distinto</h5>${partesHTML(sobran)}`;

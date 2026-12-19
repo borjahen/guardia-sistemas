@@ -26,6 +26,8 @@ export interface RetoComando extends RetoBase {
   validos: string[][];
   trampas: string[];
   salida?: string;
+  /** Salida de otra forma válida, si no es la de referencia. null: no se enseña ninguna. */
+  salidas?: Record<string, string | null>;
   explicacion: string;
 }
 
@@ -113,6 +115,8 @@ export interface Muestra {
   /** Comandos con su salida. Salida vacía: el comando no dice nada. */
   ejemplo: [comando: string, salida: string][];
   mirar: string;
+  /** Siglas y palabras nuevas, con lo que quieren decir. */
+  siglas?: [string, string][];
 }
 
 /** Lo que se enseña antes de preguntar por un comando. */

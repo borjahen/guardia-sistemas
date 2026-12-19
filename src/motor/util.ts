@@ -24,4 +24,3 @@ export function sumaDias(fecha: string, n: number): string {
 export const porcentaje = (v: number): string => `${Math.round(v * 100)}\u00a0%`;
 export const mayuscula = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
 export const conPunto = (s: string): string => (/[.!?»]$/.test(s) ? s : s + ".");
-export const iguales = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((v, i) => v === b[i]);

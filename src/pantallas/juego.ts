@@ -1,19 +1,20 @@
 import type { PasoCaso, Reto, RetoCaso, RetoComando, RetoOrden, RetoParejas, RetoTest, Shell } from "../contenido/tipos";
 import { ajustaAyuda, nivelDe, NIVELES, QUE_AYUDA, type Nivel } from "../motor/ayuda";
 import { fichasDeReto, nombreFicha } from "../motor/desglose";
-import { comandosDeReto, faltanPorVer, marcaConocido } from "../motor/ensenanza";
+import { comandosDeReto, CONCEPTO_SUBREDES, conoce, esIdea, faltanPorVer, marcaConocido } from "../motor/ensenanza";
+import { formaValida } from "../motor/equivalentes";
 import { fichasDeComando, RETO, ZONA } from "../motor/indice";
 import { leeDato, ponDato, quitaDato } from "../motor/almacen";
 import { propina, registra } from "../motor/progreso";
 import { MODOS, type Modo, type Turno } from "../motor/sesiones";
 import { bitsHTML, generaSubred, type RetoSubred } from "../motor/subredes";
-import { baraja, dos, esc, iguales } from "../motor/util";
+import { baraja, dos, esc } from "../motor/util";
 import { correccion } from "./correccion";
 import { explicacionHTML, recordatorioHTML } from "./explicacion";
 import { abreManual, cierraManual, manualAbierto } from "./manual";
 import { pregunta, preguntando } from "./pregunta";
 import { pintaResultado } from "./resultado";
-import { $, mostrar, vista } from "./vistas";
+import { $, anuncia, mostrar, vista } from "./vistas";
 
 export type RetoEnJuego = Reto | RetoSubred;
 
@@ -77,6 +78,23 @@ let alSalir: () => void = () => {};
 let ensenando: string | null = null;
 
 const area = (): HTMLElement => $("#pArea");
+/**
+ * Repintar destruye el botón pulsado y el foco se perdería. Después se devuelve al mismo botón o, si ya no se puede
+ * usar, al siguiente de su clase; sin más fichas, a «Comprobar».
+ */
+function sinPerderElFoco(pinta: () => void): void {
+  const b = document.activeElement instanceof HTMLButtonElement && area().contains(document.activeElement) ? document.activeElement : null;
+  const clase = b?.classList[0], igual = b ? Object.entries(b.dataset).map(([k, v]) => `[data-${k}="${v}"]`).join("") : "";
+  const indice = b && clase ? [...area().querySelectorAll(`.${clase}`)].indexOf(b) : -1;
+  pinta();
+  if (!b || document.activeElement !== document.body) return;
+  const libres = (s: string): HTMLButtonElement[] => [...area().querySelectorAll<HTMLButtonElement>(s)].filter((x) => !x.disabled);
+  const mismos = clase ? [...area().querySelectorAll<HTMLButtonElement>(`.${clase}`)] : [];
+  const destino = (clase && igual ? libres(`.${clase}${igual}`)[0] : b.id ? libres(`#${b.id}`)[0] : undefined)
+    ?? mismos.slice(indice).find((x) => !x.disabled) ?? mismos.find((x) => !x.disabled) ?? libres(".chip, .oitem, .mi")[0]
+    ?? (boton("#pCheck").disabled || boton("#pCheck").hidden ? undefined : boton("#pCheck"));
+  destino?.focus({ preventScroll: true });
+}
 const boton = (s: string): HTMLButtonElement => $<HTMLButtonElement>(s);
 const esExamen = (): boolean => P?.modo === "simulacro";
 
@@ -174,8 +192,9 @@ function siguiente(): void {
   if (A.quedanPasos) {
     A.quedanPasos = false;
     A.paso++;
-    $("#pSheet").hidden = true;
+    cierraHoja();
     pintaPaso(actual() as RetoCaso);
+    enfocaReto();
     $("#pBody").scrollTop = 0;
     return;
   }
@@ -187,16 +206,17 @@ function siguiente(): void {
 /* ---------- enseñar antes de preguntar ---------- */
 function pintaExplicacion(k: string, faltan: number): void {
   ensenando = k;
-  for (const s of ["#pSheet", "#pHint", "#pRec", "#pNivel"]) $(s).hidden = true;
+  cierraHoja();
+  for (const s of ["#pHint", "#pRec", "#pNivel"]) $(s).hidden = true;
   $("#pKind").textContent = faltan > 1 ? `Antes del reto · quedan ${faltan} explicaciones` : "Antes del reto";
   $("#pQ").hidden = true;
   area().innerHTML = explicacionHTML(k);
-  $("#pMan").hidden = k.startsWith("op:");
+  $("#pMan").hidden = esIdea(k);
   $("#pKnow").hidden = false;
   const ok = boton("#pCheck");
   ok.hidden = false;
   ok.disabled = false;
-  ok.textContent = faltan > 1 ? "Entendido" : "Entendido, a usarlo";
+  ok.textContent = faltan > 1 ? "Entendido" : k.startsWith("concepto:") ? "Entendido, a practicar" : "Entendido, a usarlo";
   $("#pBody").scrollTop = 0;
 }
 function cierraExplicacion(como: "visto" | "sabido"): void {
@@ -215,7 +235,7 @@ function pintaAyuda(r: RetoEnJuego): void {
   chapa.textContent = NIVELES[n];
   chapa.title = QUE_AYUDA[n];
   // En las preguntas el recordatorio habla de todo lo que se ve, no solo de la respuesta, para no chivarla.
-  const ks = n === 2 || r.tipo === "subred" ? [] : r.tipo === "comando" ? comandosDeReto(r) : fichasAhora();
+  const ks = n === 2 || r.tipo === "subred" ? [] : r.tipo === "comando" ? comandosDeReto(r).filter((k) => !k.startsWith("concepto:")) : fichasAhora();
   caja.hidden = !ks.length;
   caja.innerHTML = ks.length ? recordatorioHTML(ks.slice(0, 4), n === 0) : "";
 }
@@ -229,14 +249,14 @@ function pintaReto(): void {
   A = { cerrado: false, pista: false, opciones: [], elegida: null, orden: [], puestas: [], izquierda: [], derecha: [], unidas: [], fallos: 0, marcada: null, paso: 0, casoLimpio: true, quedanPasos: false };
   const zona = r.tipo === "subred" ? ZONA.get("rd")! : RETO.get(r.id)!.zona;
   document.documentElement.style.setProperty("--zc", zona.color);
-  $("#pSheet").hidden = true;
+  cierraHoja();
   $("#pFill").style.width = `${(P.i / P.turnos.length) * 100}%`;
   $("#pCount").textContent = `${P.i + 1}/${P.turnos.length}`;
   $("#pKind").textContent = `${zona.nombre} · ${examen ? "Simulacro" : TIPOS[r.tipo]}`;
   $("#pQ").textContent = r.tipo === "subred" && !examen ? r.corto : r.enunciado;
-  if (!examen && r.tipo !== "subred") {
-    const faltan = faltanPorVer(r);
-    if (faltan.length) { pintaExplicacion(faltan[0]!, faltan.length); return; }
+  if (!examen) {
+    const faltan = r.tipo === "subred" ? CONCEPTO_SUBREDES.filter((k) => !conoce(k)) : faltanPorVer(r);
+    if (faltan.length) { pintaExplicacion(faltan[0]!, faltan.length); enfocaReto(); return; }
   }
   const guiado = nivel() === 0;
   $("#pKnow").hidden = true;
@@ -271,6 +291,7 @@ function pintaReto(): void {
   ajustaBotonManual();
   pintaAyuda(r);
   $("#pBody").scrollTop = 0;
+  enfocaReto();
 }
 
 /** Textos que el jugador tiene delante, en su orden barajado. */
@@ -319,8 +340,10 @@ function corrigeOpciones(): void {
   for (const b of botonesOpcion()) {
     const i = Number(b.dataset.i);
     b.disabled = true;
-    if (A.opciones[i]!.bien) b.classList.add("good");
-    else if (i === A.elegida) b.classList.add("bad");
+    // El signo acompaña al color: acierto y fallo no se distinguen solo por él.
+    const marca = (clase: string, signo: string, dice: string): void => { b.classList.add(clase); b.querySelector(".n")!.innerHTML = `${signo}<span class="oculto"> ${dice}: </span>`; };
+    if (A.opciones[i]!.bien) marca("good", "✓", "Respuesta correcta");
+    else if (i === A.elegida) marca("bad", "✗", "Tu respuesta, incorrecta");
   }
 }
 
@@ -329,7 +352,7 @@ function pintaSubred(r: RetoSubred): void {
   // En el simulacro no hay ayudas: ni la IP en grande ni la vista en binario.
   if (esExamen()) { pintaOpciones(); return; }
   if (nivel() === 2) { pintaOpciones(`<p class="subip">${esc(r.grande)}</p>`); return; }
-  pintaOpciones(`<p class="subip">${esc(r.grande)}</p>`, `<div class="tools"><span>¿Atascado? Mira los bits.</span><button id="bitsB" aria-expanded="false">Ver en binario</button></div><div id="bitsV" hidden>${bitsHTML(r.ip, r.prefijo)}</div>`);
+  pintaOpciones(`<p class="subip">${esc(r.grande)}</p>`, `<div class="tools"><span>¿Atascado? Mira los bits.</span><button id="bitsB" aria-expanded="false">Ver en binario</button></div><div id="bitsV" hidden>${bitsHTML(r.ip, r.prefijo, r.clase)}</div>`);
   $("#bitsB").addEventListener("click", () => {
     const v = $("#bitsV");
     v.hidden = !v.hidden;
@@ -346,7 +369,7 @@ function pintaTerminal(r: RetoComando): void {
   area().innerHTML = `<div class="term">${r.contexto ? `<pre>${esc(r.contexto)}</pre>` : ""}<div class="cl"><span class="pr">${esc(PROMPT[r.shell ?? "lx"])}</span>${A.puestas.map((pi, k) => `<button class="tk" data-k="${k}" aria-label="Quitar ${esc(f[pi])}">${esc(f[pi])}</button>`).join("")}<i class="cur"></i></div></div>
     <div class="tools"><span>Toca las fichas en orden. Toca una del terminal para quitarla.</span><button id="tClr"${A.puestas.length ? "" : " disabled"}>Borrar</button></div>
     <div class="pool">${A.orden.map((pi) => `<button class="chip" data-p="${pi}"${A.puestas.includes(pi) ? " disabled" : ""}>${esc(f[pi])}</button>`).join("")}</div>`;
-  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); pintaTerminal(r); };
+  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); sinPerderElFoco(() => pintaTerminal(r)); };
   area().querySelectorAll<HTMLElement>(".chip").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.push(Number(b.dataset.p)))));
   area().querySelectorAll<HTMLElement>(".tk").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.splice(Number(b.dataset.k), 1))));
   $("#tClr").addEventListener("click", cambia(() => { A.puestas = []; }));
@@ -357,7 +380,7 @@ function pintaTerminal(r: RetoComando): void {
 function pintaOrden(r: RetoOrden): void {
   area().innerHTML = `<div class="slots">${A.puestas.map((oi, k) => `<button class="slot" data-k="${k}">${esc(r.pasos[oi])}</button>`).join("")}</div>
     <div class="opool">${A.orden.map((oi) => `<button class="oitem" data-o="${oi}"${A.puestas.includes(oi) ? " disabled" : ""}>${esc(r.pasos[oi])}</button>`).join("")}</div>`;
-  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); pintaOrden(r); };
+  const cambia = (fn: () => void) => () => { if (A.cerrado) return; fn(); sinPerderElFoco(() => pintaOrden(r)); };
   area().querySelectorAll<HTMLElement>(".oitem").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.push(Number(b.dataset.o)))));
   area().querySelectorAll<HTMLElement>(".slot").forEach((b) => b.addEventListener("click", cambia(() => A.puestas.splice(Number(b.dataset.k), 1))));
   boton("#pCheck").disabled = A.puestas.length !== r.pasos.length || A.cerrado;
@@ -367,7 +390,7 @@ function pintaOrden(r: RetoOrden): void {
 function pintaParejas(r: RetoParejas): void {
   const celda = (lado: Lado, i: number): string => {
     const d = A.unidas.indexOf(i), sel = A.marcada?.lado === lado && A.marcada.i === i;
-    return `<button class="mi${lado === "L" ? " k" : ""}${d >= 0 ? " done" : ""}${sel ? " sel" : ""}" data-s="${lado}" data-i="${i}"${d >= 0 ? " disabled" : ""}>${d >= 0 ? `<span class="pc" style="background:${COLORES[d % COLORES.length]}"></span>` : ""}${esc(r.parejas[i]![lado === "L" ? 0 : 1])}</button>`;
+    return `<button class="mi${lado === "L" ? " k" : ""}${d >= 0 ? " done" : ""}${sel ? " sel" : ""}" data-s="${lado}" data-i="${i}" aria-pressed="${sel}"${d >= 0 ? " disabled" : ""}>${d >= 0 ? `<span class="pc" style="background:${COLORES[d % COLORES.length]}"><span class="oculto">Pareja </span>${d + 1}</span>` : ""}${esc(r.parejas[i]![lado === "L" ? 0 : 1])}</button>`;
   };
   area().innerHTML = `<div class="mgrid"><div class="mcol">${A.izquierda.map((i) => celda("L", i)).join("")}</div><div class="mcol">${A.derecha.map((i) => celda("R", i)).join("")}</div></div><p class="tools"><span>Toca uno de cada columna para unirlos.${A.fallos ? ` Fallos: ${A.fallos}.` : ""}</span></p>`;
   area().querySelectorAll<HTMLElement>(".mi").forEach((b) => b.addEventListener("click", () => tocaPareja(r, b.dataset.s as Lado, Number(b.dataset.i))));
@@ -375,11 +398,13 @@ function pintaParejas(r: RetoParejas): void {
 function tocaPareja(r: RetoParejas, lado: Lado, i: number): void {
   if (A.cerrado) return;
   const otra = A.marcada;
-  if (!otra || otra.lado === lado) { A.marcada = { lado, i }; pintaParejas(r); return; }
+  const repinta = (): void => sinPerderElFoco(() => pintaParejas(r));
+  if (!otra || otra.lado === lado) { A.marcada = { lado, i }; repinta(); return; }
   A.marcada = null;
-  if (otra.i === i) { A.unidas.push(i); pintaParejas(r); if (A.unidas.length === r.parejas.length) comprueba(); return; }
+  if (otra.i === i) { A.unidas.push(i); repinta(); anuncia(`Unidas: ${r.parejas[i]!.join(", ")}.`); if (A.unidas.length === r.parejas.length) comprueba(); return; }
   A.fallos++;
-  pintaParejas(r);
+  repinta();
+  anuncia("No son pareja.");
   area().querySelectorAll(`.mi[data-s="${lado}"][data-i="${i}"], .mi[data-s="${otra.lado}"][data-i="${otra.i}"]`).forEach((b) => b.classList.add("bad"));
   vibra();
 }
@@ -449,10 +474,13 @@ function comprueba(): void {
       if (A.elegida === null) return;
       const o = A.opciones[A.elegida]!;
       corrigeOpciones();
+      // Ya respondida, la vista en binario puede enseñarlo todo.
+      const bits = area().querySelector("#bitsV");
+      if (r.tipo === "subred" && bits) bits.innerHTML = bitsHTML(r.ip, r.prefijo);
       cierra(o.bien, !!o.blanco);
       break;
     }
-    case "comando": cierra(r.validos.some((v) => iguales(v, construido(r)))); break;
+    case "comando": cierra(formaValida(r, construido(r)) !== null); break;
     case "orden": if (A.puestas.length === r.pasos.length) cierra(A.puestas.every((v, i) => v === i)); break;
     case "parejas": cierra(A.fallos === 0); break;
     case "caso": compruebaPaso(r); break;
@@ -510,13 +538,23 @@ function loQueDijo(r: RetoEnJuego): string {
   return r.tipo === "comando" ? construido(r).join(" ") : "";
 }
 
+function cierraHoja(): void { $("#pSheet").hidden = true; $("#pBody").inert = false; }
+/** Al cambiar de reto, el foco va a lo nuevo: quien usa lector de pantalla lo oye y Tab empieza en sus opciones. */
+function enfocaReto(): void {
+  const t = area().querySelector<HTMLElement>(".expl h3, .sq") ?? ($("#pQ").hidden ? $("#pKind") : $("#pQ"));
+  t.tabIndex = -1;
+  t.focus({ preventScroll: true });
+}
+
 function hoja(bien: boolean, titulo: string, cuerpo: string): void {
   const s = $("#pSheet");
   s.hidden = false;
   s.scrollTop = 0;
   s.classList.toggle("ko", !bien);
-  $("#sTitle").textContent = titulo;
   $("#sBody").innerHTML = cuerpo;
+  $("#sTitle").textContent = titulo;
+  $("#pBody").inert = true;
+  anuncia(`${bien ? "Correcto" : "Incorrecto"}. ${titulo}. ${$("#sBody").querySelector(".ans")?.textContent ?? ""}`);
   const ks = fichasAhora();
   $("#sMore").innerHTML = ks.length ? `<small>En el manual:</small>${ks.slice(0, 6).map((k) => `<button class="chipm" data-k="${esc(k)}">${esc(nombreFicha(k))}</button>`).join("")}` : "";
   boton("#pCheck").disabled = true;
@@ -551,7 +589,7 @@ function teclado(e: KeyboardEvent): void {
     const r = actual();
     e.preventDefault();
     A.puestas.pop();
-    if (r.tipo === "comando") pintaTerminal(r); else if (r.tipo === "orden") pintaOrden(r);
+    sinPerderElFoco(() => { if (r.tipo === "comando") pintaTerminal(r); else if (r.tipo === "orden") pintaOrden(r); });
   }
 }
 

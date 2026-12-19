@@ -1,3 +1,4 @@
+import { CONCEPTOS } from "../contenido/conceptos";
 import { EXPLICACIONES } from "../contenido/explicaciones";
 import { FICHAS } from "../contenido/fichas";
 import { MUESTRAS } from "../contenido/muestras";
@@ -34,15 +35,22 @@ export function comandosDeReto(r: Reto): string[] {
     case "test": sale = fichasEnTexto(`${r.enunciado} ${r.correcta}`); break;
     case "orden": sale = fichasEnTexto(`${r.enunciado} ${r.pasos.join(" ")}`); break;
     case "parejas": sale = fichasEnTexto(`${r.enunciado} ${r.parejas.flat().join(" ")}`); break;
-    case "caso": sale = fichasEnTexto(r.pasos.map((p) => `${p.pregunta} ${p.correcta}`).join(" ")); break;
+    case "caso": {
+      const t = r.pasos.map((p) => `${p.pregunta} ${p.correcta}`).join(" ");
+      sale = [...fichasEnTexto(t), ...(t.includes(" | ") ? ["op:tuberia"] : [])];
+      break;
+    }
   }
-  return [...new Set([...sale, ...(r.requiere ?? [])])];
+  // La idea de la lección va delante de sus comandos. El id del reto empieza por el de su lección.
+  const leccion = r.id.slice(0, r.id.lastIndexOf("-"));
+  return [...new Set([...(CONCEPTOS[leccion] ? [`concepto:${leccion}`] : []), ...sale, ...(r.requiere ?? [])])];
 }
 
 /** Las dos primeras frases: lo justo para presentar un comando. El resto está en el manual. */
 const resumen = (t: string): string => t.split(/(?<=[.!?»])\s+(?=[A-ZÁÉÍÓÚÑ«¿])/).slice(0, 2).join(" ");
 
 export function explicacion(k: string): Explicacion | null {
+  if (k.startsWith("concepto:")) return CONCEPTOS[k.slice(9)] ?? null;
   if (EXPLICACIONES[k]) return EXPLICACIONES[k];
   const m = MUESTRAS[k], f = FICHAS[k];
   if (!m) return null;
@@ -50,6 +58,10 @@ export function explicacion(k: string): Explicacion | null {
   return f ? { ...m, hace: [mayuscula(conPunto(f.resumen)), f.funcionamiento ? resumen(f.funcionamiento) : ""].filter(Boolean).join(" ") } : null;
 }
 export const tituloExplicacion = (k: string): string => explicacion(k)?.titulo ?? nombreFicha(k);
+/** Ideas y conceptos: no son un comando y no tienen ficha en el manual. */
+export const esIdea = (k: string): boolean => k.startsWith("op:") || k.startsWith("concepto:");
+/** Lo que hay que haber visto antes de calcular cualquier subred. */
+export const CONCEPTO_SUBREDES = ["concepto:rd4"];
 export const areaExplicacion = (k: string): Shell => FICHAS[k]?.area ?? (k === "op:ps-tuberia" ? "ps" : "lx");
 
 /* ---------- qué conoce ya el jugador ---------- */

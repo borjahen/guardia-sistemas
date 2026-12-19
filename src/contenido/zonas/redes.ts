@@ -24,13 +24,13 @@ export const redes: Zona = {
         {
           id: "rd1-02", tipo: "test",
           enunciado: "Un PC tiene la IP 169.254.33.10. ¿Qué le pasa?",
-          correcta: "No recibió IP por DHCP y se puso una (APIPA)",
+          correcta: "No recibió IP por DHCP y se asignó una solo",
           falsas: [
             "Tiene una IP pública y está expuesto a Internet",
             "Su IP choca con la de otro equipo de la red",
             "Está en otra VLAN, que reparte ese rango de IP",
           ],
-          explicacion: "169.254.x.x es la dirección que el equipo se asigna solo cuando nadie le responde por DHCP. Con ella no sale a Internet: no tiene puerta de enlace.",
+          explicacion: "169.254.x.x es la dirección que el equipo se asigna solo cuando nadie le responde por DHCP; se llama APIPA. Con ella no sale a Internet: no tiene puerta de enlace.",
         },
         {
           id: "rd1-03", tipo: "parejas",
@@ -64,7 +64,7 @@ export const redes: Zona = {
             "La red a la que pertenece el equipo",
             "Al usuario que ha iniciado sesión en el equipo",
           ],
-          explicacion: "Es de capa 2. Son 48 bits en hexadecimal, como 3C:52:82:1A:9F:04, y no sale de la red local: al cruzar un router, la MAC cambia y la IP se mantiene.",
+          explicacion: "Es de capa 2. Son 48 bits en hexadecimal, como 3C:52:82:1A:9F:04, y no sale de la red local: al cruzar un router, la MAC cambia y la IP se mantiene, salvo que el router haga NAT, como el de casa.",
         },
         {
           id: "rd1-06", tipo: "test",
@@ -211,9 +211,9 @@ export const redes: Zona = {
           falsas: [
             "Moverlo al puerto 3390, menos conocido",
             "Dejarlo abierto con una contraseña larga",
-            "Abrir también el 22 por si falla el 3389",
+            "Cambiar el nombre del administrador",
           ],
-          explicacion: "RDP expuesto es una de las entradas más usadas por el ransomware. Cambiar el puerto solo esconde el problema. Un bastión es un servidor intermedio y vigilado por el que se pasa para llegar a los demás.",
+          explicacion: "RDP expuesto es una de las entradas más usadas por el ransomware. Cambiar el puerto o el nombre de la cuenta solo esconde el problema. Un bastión es un servidor intermedio y vigilado por el que se pasa para llegar a los demás.",
         },
       ],
     },
@@ -332,7 +332,7 @@ export const redes: Zona = {
           enunciado: "Los usuarios hacen ping a 8.8.8.8, pero no abren ninguna web por su nombre. ¿Qué falla?",
           correcta: "La resolución de nombres (DNS)",
           falsas: ["La asignación de IP (DHCP)", "La puerta de enlace (router)", "La traducción a IP pública (NAT)"],
-          explicacion: "Si llegas a una IP de Internet, el equipo tiene IP, la puerta de enlace funciona y el NAT traduce. Lo que falla es pasar de nombres a IP.",
+          explicacion: "Si llegas a una IP de Internet, el equipo tiene IP, la puerta de enlace funciona y el NAT traduce. Lo que falla es pasar de nombres a IP: confírmalo con nslookup.",
         },
         {
           id: "rd5-07", tipo: "test",
@@ -368,7 +368,7 @@ export const redes: Zona = {
           enunciado: "Un puerto del switch lleva varias VLAN hacia otro switch. ¿Cómo se llama?",
           correcta: "Troncal (trunk)",
           falsas: ["De acceso (access)", "Espejo (mirror)", "De consola (RJ45)"],
-          explicacion: "Un puerto de acceso pertenece a una sola VLAN, como el de un PC. El troncal etiqueta cada trama con su VLAN, según la norma 802.1Q. El espejo copia el tráfico para analizarlo y el de consola sirve para configurar el switch.",
+          explicacion: "Un puerto de acceso pertenece a una sola VLAN, como el de un PC. El troncal etiqueta las tramas (los envíos) con su VLAN, según la norma 802.1Q, salvo las de la VLAN nativa, que normalmente van sin etiqueta. El espejo copia el tráfico para analizarlo y el de consola sirve para configurar el switch.",
         },
         {
           id: "rd6-03", tipo: "test",
@@ -518,7 +518,7 @@ export const redes: Zona = {
           ],
           trampas: ["ping", "-Count", "Get-NetIPAddress", "3390"],
           salida: "ComputerName     : SRV01\nRemoteAddress    : 192.168.1.15\nRemotePort       : 3389\nTcpTestSucceeded : True",
-          explicacion: "ping solo prueba ICMP. Test-NetConnection -Port dice si el servicio concreto responde.",
+          explicacion: "ping solo prueba ICMP. Test-NetConnection -Port dice si ese puerto acepta conexiones.",
         },
         {
           id: "rd7-08", tipo: "caso",

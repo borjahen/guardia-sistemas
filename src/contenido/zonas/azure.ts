@@ -495,7 +495,7 @@ export const azure: Zona = {
               pregunta: "Hay tres VM de pruebas encendidas día y noche que nadie usa. ¿Qué haces?",
               correcta: "Desasignarlas o borrarlas, y programar el apagado automático",
               falsas: ["Apagarlas desde dentro del sistema operativo", "Hacerlas más grandes", "Moverlas de región"],
-              explicacion: "Apagadas por dentro se siguen cobrando; desasignadas, no.",
+              explicacion: "Apagadas por dentro se siguen cobrando; desasignadas, no se cobra el cómputo. Los discos se siguen pagando hasta que los borres.",
             },
             {
               pregunta: "¿Cómo evitas que vuelva a pasar?",

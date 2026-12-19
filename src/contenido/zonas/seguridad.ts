@@ -367,7 +367,7 @@ export const seguridad: Zona = {
               pregunta: "¿Qué haces ya?",
               correcta: "Cambiar su contraseña y revocar todas sus sesiones",
               falsas: ["Esperar a ver si pasa algo", "Borrar el correo y listo", "Quitarle el MFA"],
-              explicacion: "El atacante puede estar usando la contraseña ahora mismo. Revocar las sesiones invalida los accesos ya conseguidos.",
+              explicacion: "El atacante puede estar usando la contraseña ahora mismo. Revocar las sesiones corta los accesos ya conseguidos; alguno puede tardar hasta una hora en caer.",
             },
             {
               pregunta: "¿Y después?",

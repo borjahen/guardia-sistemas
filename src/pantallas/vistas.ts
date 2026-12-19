@@ -26,6 +26,11 @@ export function retieneAtras(): void { if (!history.state?.guardia) history.push
 export function mostrar(v: Vista): void {
   for (const s of VISTAS) $(`#${s}`).hidden = s !== v;
   if (!$("#man").hidden) { $("#man").hidden = true; fondoInerte($("#man"), false); }
+  if (v !== actual) {
+    // El foco pasa al título de lo que se abre. El juego y la terminal colocan el suyo.
+    const t = $(`#${v}`).querySelector<HTMLElement>(v === "home" ? "h1" : "h2");
+    if (t && v !== "play" && v !== "term") { t.tabIndex = -1; t.focus({ preventScroll: true }); }
+  }
   actual = v;
   if (!["play", "previa", "term"].includes(v)) window.scrollTo(0, 0);
   // Una entrada propia en el historial: el botón «atrás» del móvil vuelve a la sala en vez de cerrar el juego.

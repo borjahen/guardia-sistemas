@@ -82,7 +82,7 @@ export const windows: Zona = {
           validos: [["ipconfig", "/?"]],
           trampas: ["/all", "--help", "man", "help"],
           salida: "USO:\n    ipconfig [/allcompartments] [/? | /all |\n                                 /renew [adaptador] | /release [adaptador] |\n                                 /renew6 [adaptador] | /release6 [adaptador] |\n                                 /flushdns | /displaydns | /registerdns ]",
-          explicacion: "En cmd la ayuda de un programa se pide con /? detrás. help solo cubre los comandos internos de cmd, y man o --help no existen allí.",
+          explicacion: "En cmd la ayuda de un programa se pide con /? detrás. help solo cubre una lista fija de comandos, y man o --help no existen allí.",
         },
         {
           id: "win0-09", tipo: "parejas",

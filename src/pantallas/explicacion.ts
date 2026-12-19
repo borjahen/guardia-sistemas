@@ -1,6 +1,6 @@
 import { FICHAS } from "../contenido/fichas";
 import { AREAS, nombreFicha } from "../motor/desglose";
-import { areaExplicacion, explicacion, tituloExplicacion } from "../motor/ensenanza";
+import { areaExplicacion, esIdea, explicacion, tituloExplicacion } from "../motor/ensenanza";
 import { esc } from "../motor/util";
 
 const PROMPT_CORTO = { lx: "$", ps: "PS>", cmd: "C:\\>", az: "$" } as const;
@@ -9,14 +9,15 @@ const PROMPT_CORTO = { lx: "$", ps: "PS>", cmd: "C:\\>", az: "$" } as const;
 export function explicacionHTML(k: string): string {
   const e = explicacion(k);
   if (!e) return "";
-  const a = areaExplicacion(k), idea = k.startsWith("op:");
-  const consola = e.ejemplo.map(([c, s]) => `<div class="ln"><span class="pr">${esc(PROMPT_CORTO[a])}</span>${esc(c)}</div>${s ? `<pre>${esc(s)}</pre>` : ""}`).join("");
+  const a = areaExplicacion(k), idea = esIdea(k), concepto = k.startsWith("concepto:");
+  const consola = e.ejemplo.map(([c, s]) => `<div class="ln">${concepto ? `<b>${esc(c)}</b>` : `<span class="pr">${esc(PROMPT_CORTO[a])}</span>${esc(c)}`}</div>${s ? `<pre>${esc(s)}</pre>` : ""}`).join("");
   return `<article class="expl">
-    <header><h3>${idea ? esc(tituloExplicacion(k)) : `<code>${esc(tituloExplicacion(k))}</code>`}</h3><span class="tg">${esc(AREAS[a])}</span></header>
-    <h4>Qué hace</h4><p>${esc(e.hace)}</p>
+    <header><h3>${idea ? esc(tituloExplicacion(k)) : `<code>${esc(tituloExplicacion(k))}</code>`}</h3><span class="tg">${concepto ? "Antes de empezar la lección" : esc(AREAS[a])}</span></header>
+    <h4>${concepto ? "Qué es" : "Qué hace"}</h4><p>${esc(e.hace)}</p>
     <h4>Para qué lo usarás</h4><p>${esc(e.trabajo)}</p>
-    <h4>Un ejemplo</h4><div class="term">${consola}</div>
-    <h4>Qué mirar</h4><p>${esc(e.mirar)}</p>
+    <h4>Un ejemplo</h4><div class="term${concepto ? " esquema" : ""}">${consola}</div>
+    <h4>Qué mirar</h4><p>${esc(e.mirar)}</p>${e.siglas ? `
+    <h4>Palabras de esta lección</h4><dl class="siglas">${e.siglas.map(([s, t]) => `<div><dt>${esc(s)}</dt><dd>${esc(t)}</dd></div>`).join("")}</dl>` : ""}
   </article>`;
 }
 

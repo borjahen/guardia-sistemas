@@ -16,7 +16,7 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Lista lo que hay en una carpeta. Con -l da los detalles de cada archivo y con -a enseña también los ocultos, que son los que empiezan por un punto.",
     trabajo: "Es como abrir una carpeta en tu cliente de FTP. En una web lo usarás para ver si está el .htaccess o el .env (son ocultos), quién es el dueño de uploads o qué archivo cambió ayer.",
     ejemplo: [["ls -l", "total 20\n-rw-r--r-- 1 www-data www-data  405 dic  2 10:05 index.php\n-rw-r----- 1 www-data www-data 3120 dic  2 10:07 wp-config.php\ndrwxr-xr-x 6 www-data www-data 4096 dic 18 09:12 wp-content"]],
-    mirar: "Primera letra: d es carpeta y - es archivo. Después vienen los permisos, el dueño, el grupo, el tamaño en bytes, la fecha del último cambio y el nombre. Si algo no se puede leer o escribir, la pista está en el dueño y los permisos.",
+    mirar: "Primera letra: d es carpeta y - es archivo. Después vienen los permisos, el número de enlaces (casi nunca importa), el dueño, el grupo, el tamaño en bytes, la fecha del último cambio y el nombre. Si algo no se puede leer o escribir, la pista está en el dueño y los permisos.",
   },
   cd: {
     hace: "Te mueve a otra carpeta. Si la ruta empieza por / parte de la raíz del disco; si no, parte de donde estás.",
@@ -92,7 +92,7 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Busca archivos y carpetas por cómo son: nombre, tamaño, dueño, tipo o fecha.",
     trabajo: "El disco de un hosting está lleno y quieres los archivos de más de 100 MB, o quieres saber qué archivos de una web no son del usuario www-data.",
     ejemplo: [["find /var/www -name \"*.log\" -size +100M", "/var/www/panaderia/wp-content/debug.log"]],
-    mirar: "Primero va dónde buscar y después las condiciones; si pones varias, tienen que cumplirse todas. El patrón va entre comillas para que la shell no lo cambie. Muchos «Permiso denegado» son normales: se esconden con 2>/dev/null.",
+    mirar: "Primero va dónde buscar y después las condiciones; si pones varias, tienen que cumplirse todas. En -size, la letra es la unidad: c son bytes, k KiB, M MiB y G GiB; con + es «más de», con - «menos de» y sin signo, justo eso. El patrón va entre comillas para que la shell no lo cambie. Muchos «Permiso denegado» son normales: se esconden con 2>/dev/null.",
   },
   wc: {
     hace: "Cuenta líneas (-l), palabras (-w) o bytes (-c).",
@@ -187,6 +187,13 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     trabajo: "Para guardar el resultado de una comprobación y mandárselo a alguien, o para quitarte de en medio los errores que no te interesan.",
     ejemplo: [["ls /var/www > webs.txt", ""], ["cat webs.txt", "cafeteria\npanaderia"], ["find / -name wp-config.php 2>/dev/null", "/var/www/panaderia/wp-config.php"]],
     mirar: "Con > no ves nada en pantalla: todo ha ido al archivo. Cuidado al confundir > con >>, porque el primero vacía el archivo antes de escribir. /dev/null es un «agujero negro»: lo que mandas ahí desaparece.",
+  },
+  "op:ayuda": {
+    titulo: "Pedir ayuda con --help",
+    hace: "Casi todos los programas de Linux aceptan --help, con dos guiones, detrás de su nombre: en vez de trabajar, enseñan un resumen de cómo se usan y de sus opciones.",
+    trabajo: "Es la forma más rápida de recordar una opción sin salir de la terminal ni buscar en Internet. Sirve hasta con programas que no conoces, porque pedir la ayuda no cambia nada.",
+    ejemplo: [["mkdir --help", "Uso: mkdir [OPCIÓN]... DIRECTORIO...\nCrea los DIRECTORIO(s), si no existen ya.\n\n  -p, --parents     no da error si existen, crea los directorios padres si hace falta\n  -v, --verbose     muestra un mensaje por cada directorio creado"]],
+    mirar: "La primera línea dice cómo se escribe. Debajo, cada opción en su forma corta y larga. Cuidado con -h: en muchos programas no es la ayuda, sino tamaños fáciles de leer. El manual completo se abre con man.",
   },
   "op:script": {
     titulo: "Ejecutar un script con ./",

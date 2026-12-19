@@ -105,8 +105,9 @@ export function explicaSubred(it: RetoSubred): string {
   return s;
 }
 
-export function bitsHTML(ip: number, p: number): string {
-  const fila = (rotulo: string, n: number): string =>
-    `<div class="br"><span class="bl">${rotulo}</span><span class="bd">${aIP(n)}</span><span class="bb">${Array.from({ length: 32 }, (_, i) => `<i class="${i < p ? "n" : "h"}">${(n >>> (31 - i)) & 1}</i>${i % 8 === 7 && i < 31 ? "<u></u>" : ""}`).join("")}</span></div>`;
-  return `<div class="bits">${fila("IP", ip)}${fila("Máscara", mascara(p))}${fila("Red", red(ip, p))}<p class="bkey"><b class="n">Amarillo</b>: bits de red (${p}). <b class="h">Gris</b>: bits de equipo (${32 - p}). La red sale de poner a 0 los bits de equipo.</p></div>`;
+/** Bits de la IP y de la máscara. Mientras se pregunta (`clase`), sin la fila de la red ni lo que se pide en decimal. */
+export function bitsHTML(ip: number, p: number, clase?: ClaseSubred): string {
+  const fila = (rotulo: string, n: number, oculta = false): string =>
+    `<div class="br"><span class="bl">${rotulo}</span><span class="bd">${oculta ? "¿?" : aIP(n)}</span><span class="bb">${Array.from({ length: 32 }, (_, i) => `<i class="${i < p ? "n" : "h"}">${(n >>> (31 - i)) & 1}</i>${i % 8 === 7 && i < 31 ? "<u></u>" : ""}`).join("")}</span></div>`;
+  return `<div class="bits">${fila("IP", ip)}${fila("Máscara", mascara(p), clase === "mascara")}${clase ? "" : fila("Red", red(ip, p))}<p class="bkey"><b class="n">Amarillo</b>: bits de red (${p}). <b class="h">Gris</b>: bits de equipo (${32 - p}). La red sale de poner a 0 los bits de equipo.</p></div>`;
 }
