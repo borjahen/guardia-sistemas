@@ -6,7 +6,7 @@ export const FICHAS: Record<string, Ficha> = {
     area: "lx",
     resumen: "abre el manual completo de un comando",
     sintaxis: "man [SECCIÓN] PÁGINA",
-    funcionamiento: "Todas las páginas siguen la misma estructura: NAME (qué es), SYNOPSIS (cómo se escribe), DESCRIPTION, OPTIONS, EXAMPLES y SEE ALSO (comandos relacionados). Se leen con el paginador less: espacio avanza, /texto busca, n salta a la siguiente coincidencia y q sale. El manual está dividido en secciones: 1 comandos de usuario, 5 formatos de archivos de configuración y 8 comandos de administración. Por eso existen passwd(1), el comando, y passwd(5), el formato del archivo /etc/passwd.",
+    funcionamiento: "Todas las páginas siguen la misma estructura: NAME (qué es), SYNOPSIS (cómo se escribe), DESCRIPTION, OPTIONS, EXAMPLES y SEE ALSO (comandos relacionados). Se abren en un lector a pantalla completa, less: mientras está abierto, las teclas no escriben comandos. Espacio baja, / seguido de un texto e Intro lo busca, n va a la siguiente coincidencia y q cierra el manual y te devuelve a la terminal. El manual está dividido en secciones: 1 comandos de usuario, 5 formatos de archivos de configuración y 8 comandos de administración. Por eso existen passwd(1), el comando, y passwd(5), el formato del archivo /etc/passwd.",
     opciones: {
       "-k PALABRA": "busca la palabra en las descripciones de todos los manuales (igual que apropos)",
       "-f PÁGINA": "da la descripción de una línea (igual que whatis)",
@@ -159,7 +159,7 @@ export const FICHAS: Record<string, Ficha> = {
     area: "lx",
     resumen: "lee archivos largos con scroll (paginador)",
     sintaxis: "less [ARCHIVO]",
-    funcionamiento: "Carga el archivo poco a poco, así abre al momento logs de varios gigas. Teclas: espacio avanza, b retrocede, /texto busca, n siguiente coincidencia, G va al final y q sale. man usa less por debajo, por eso las teclas son las mismas.",
+    funcionamiento: "Carga el archivo poco a poco, así abre al momento logs de varios gigas. Ocupa toda la pantalla y, mientras está abierto, las teclas no escriben comandos: espacio baja, b sube, / seguido de un texto e Intro lo busca, n va a la siguiente coincidencia, G va al final y q lo cierra. man usa less por debajo, por eso las teclas son las mismas.",
     argumentos: ["ARCHIVO"],
     ejemplos: [
       ["less /var/log/syslog", "navegar por el log"],
@@ -274,7 +274,7 @@ export const FICHAS: Record<string, Ficha> = {
     area: "lx",
     resumen: "editor de texto sencillo para la terminal",
     sintaxis: "nano [ARCHIVO]",
-    funcionamiento: "Abre el archivo a pantalla completa y escribes directamente. Abajo están los atajos; el signo ^ significa la tecla Ctrl. Para tocar archivos de otro usuario o de /etc hay que abrirlo con sudo: si no, no te dejará guardar.",
+    funcionamiento: "Abre el archivo a pantalla completa y escribes directamente. Abajo están los atajos; el signo ^ significa la tecla Ctrl. Al guardar con Ctrl+O, confirma el nombre con Intro. Para tocar archivos de otro usuario o de /etc hay que abrirlo con sudo: si no, no te dejará guardar.",
     valores: { "^O": "guardar (Ctrl+O)", "^X": "salir (Ctrl+X)", "^W": "buscar (Ctrl+W)" },
     argumentos: ["ARCHIVO que se edita; si no existe, lo crea al guardar"],
     ejemplos: [["sudo nano /etc/hosts", "editar un archivo del sistema"]],
@@ -420,7 +420,7 @@ export const FICHAS: Record<string, Ficha> = {
     area: "lx",
     resumen: "muestra el final de un archivo",
     sintaxis: "tail [OPCIÓN]... [ARCHIVO]...",
-    funcionamiento: "Los logs crecen por el final, así que lo más reciente está abajo: tail es la primera herramienta para leerlos. Con -f puedes reproducir el fallo en otra ventana y verlo aparecer en directo.",
+    funcionamiento: "Los logs crecen por el final, así que lo más reciente está abajo: tail es la primera herramienta para leerlos. Con -f puedes reproducir el fallo en otra ventana y verlo aparecer en directo. No termina solo: mientras espera, la terminal parece parada. Se corta con Ctrl+C.",
     opciones: {
       "-n N": "las N últimas líneas (por defecto, 10)",
       "-f": "sigue el archivo y muestra cada línea nueva (Ctrl+C para salir)",
@@ -776,14 +776,14 @@ export const FICHAS: Record<string, Ficha> = {
     area: "lx",
     resumen: "procesos en tiempo real",
     sintaxis: "top",
-    funcionamiento: "Se refresca cada pocos segundos y ordena por CPU. Arriba: carga, memoria y swap. Teclas: M ordena por memoria, P por CPU, k mata un proceso y q sale. htop es una versión más cómoda.",
+    funcionamiento: "Ocupa toda la pantalla y se actualiza solo cada pocos segundos, como el Administrador de tareas de Windows. Arriba, la carga, la memoria y la swap; debajo, los procesos, primero los que más CPU gastan. Mientras está abierto no puedes escribir comandos: cada tecla es una orden. M ordena por memoria, P por CPU y k termina un proceso. Para salir, pulsa q. htop es una versión más cómoda.",
     ayuda: "man top",
   },
   htop: {
     area: "lx",
     resumen: "monitor de procesos interactivo",
     sintaxis: "htop",
-    funcionamiento: "Como top, pero con barras por núcleo, scroll, colores y teclas de función (F6 ordenar, F9 matar). No suele venir instalado: sudo apt install htop.",
+    funcionamiento: "Como top, pero con barras por núcleo, scroll, colores y teclas de función (F6 ordenar, F9 terminar un proceso). También ocupa toda la pantalla: se sale con q o F10. No suele venir instalado: sudo apt install htop.",
     ayuda: "man htop",
   },
   kill: {

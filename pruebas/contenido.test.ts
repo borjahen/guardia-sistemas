@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FICHAS } from "../src/contenido/fichas";
 import { ZONAS } from "../src/contenido/zonas";
+import { explicacion } from "../src/motor/ensenanza";
+import { explicacionHTML } from "../src/pantallas/explicacion";
 import { fichasDeComando, RETO, RETOS } from "../src/motor/indice";
 import { retosOriginales } from "./original";
 
@@ -51,4 +53,20 @@ describe("contenido", () => {
     expect(codigo).not.toMatch(/window\.claude|googleapis|gstatic|Fechas en la guía|días? seguidos?/);
     expect(codigo).toContain("CC BY 4.0");
   });
+});
+
+describe("las tarjetas de programas que se quedan con la terminal", () => {
+  it.each(["man", "less", "nano", "tail", "journalctl", "systemctl", "ssh"])("%s cuenta qué se abre y cómo se sale", (k) => {
+    const d = explicacion(k)!.dentro!;
+    expect(d.que.length).toBeGreaterThan(80);
+    expect(d.salir).toMatch(/\|(q|Ctrl\+C|Ctrl\+X|exit)\|/);
+    expect(explicacionHTML(k)).toContain("Para salir");
+    expect(explicacionHTML(k)).not.toMatch(/\|(q|Intro|n)\|/);
+  });
+  it("la de man lo compara con el navegador y busca human en man ls, paso a paso", () => {
+    const t = explicacionHTML("man").replace(/<[^>]+>/g, "");
+    for (const x of ["pantalla completa", "Ctrl+F", "cerrar la pestaña", "man ls", "human", "--human-readable"]) expect(t).toContain(x);
+    expect(explicacion("man")!.dentro!.ejemplo!.pasos.length).toBeGreaterThanOrEqual(4);
+  });
+  it.each(["top", "htop", "less", "man"])("la ficha de %s dice que no se pueden escribir comandos o cómo se sale", (k) => expect(FICHAS[k]!.funcionamiento).toMatch(/\bq\b/));
 });

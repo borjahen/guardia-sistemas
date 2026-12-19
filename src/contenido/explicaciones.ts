@@ -34,7 +34,13 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Abre un archivo largo y te deja leerlo por páginas, sin cargarlo entero.",
     trabajo: "Para leer un log o una configuración larga con calma. Abre al momento archivos de gigas que colgarían un editor normal.",
     ejemplo: [["less /var/log/syslog", "2026-12-18T09:58:01+00:00 srv01 systemd[1]: Starting nginx.service…\n2026-12-18T09:58:01+00:00 srv01 systemd[1]: Started nginx.service…\n/var/log/syslog"]],
-    mirar: "Abajo queda el nombre del archivo: estás dentro de less, no en la shell. Espacio avanza, b retrocede, /palabra busca, n salta a la siguiente y q sale.",
+    mirar: "Abajo del todo queda el nombre del archivo o un signo de dos puntos. Es la señal de que estás dentro de less y no en la terminal de siempre. less solo lee: no puedes estropear el archivo.",
+    dentro: {
+      titulo: "Se abre un lector a pantalla completa",
+      que: "El archivo ocupa toda la terminal, como un documento abierto en otra pestaña. Mientras está abierto no puedes escribir comandos: las teclas sirven para moverte por el texto.",
+      teclas: [["|Espacio|", "baja una pantalla; |b| la sube y las flechas |↑| |↓| van línea a línea", "Como la rueda del ratón"], ["|G|", "va al final, en mayúscula; |g| vuelve al principio", "En un log, lo último que ha pasado está al final"], ["|/| palabra |Intro|", "busca esa palabra y te lleva a ella", "Como Ctrl+F"], ["|n|", "va al siguiente resultado; con |N|, al anterior"]],
+      salir: "Pulsa la tecla |q|, sin Intro. El texto desaparece y vuelves a la terminal.",
+    },
   },
   file: {
     hace: "Dice de qué tipo es un archivo mirando lo que tiene dentro, sin fiarse de la extensión.",
@@ -72,13 +78,25 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Enseña el final de un archivo: 10 líneas, o las que pidas con -n. Con -f se queda esperando y muestra cada línea nueva.",
     trabajo: "Los logs (registros donde un programa apunta lo que le pasa) crecen por el final, así que lo último que ha fallado está abajo. Cuando una web da error 500, lo primero es tail al log de errores.",
     ejemplo: [["tail -n 2 /var/log/nginx/error.log", "2026/12/18 10:02:11 [error] 812#812: *41 connect() failed (111: Connection refused) while connecting to upstream, client: 88.12.4.9, server: panaderia-sol.es\n2026/12/18 10:02:15 [error] 812#812: *43 open() \"/var/www/panaderia/favicon.ico\" failed (2: No such file or directory), client: 88.12.4.9, server: panaderia-sol.es"]],
-    mirar: "Lee cada línea en este orden: cuándo, gravedad ([error], [emerg]…), qué ha fallado y en qué web (server:). Con -f sales pulsando Ctrl+C.",
+    mirar: "Lee cada línea en este orden: cuándo, gravedad ([error], [emerg]…), qué ha fallado y en qué web (server:).",
+    dentro: {
+      titulo: "Con -f, la terminal se queda escuchando",
+      que: "|tail -f| no termina. Enseña las últimas líneas y se queda esperando: cada línea nueva aparece sola, como los mensajes de un chat. Parece que se ha colgado, pero está trabajando. Mientras tanto, lo que escribas no se ejecuta.",
+      teclas: [["No toques nada", "recarga la web que falla en el navegador y verás salir el error al momento"], ["|Intro|", "solo deja líneas en blanco; sirve para separar lo viejo de lo nuevo"]],
+      salir: "Pulsa |Ctrl+C|. En la terminal no copia: corta el programa que está en marcha. El log no se toca.",
+    },
   },
   journalctl: {
     hace: "Lee el registro central del sistema, donde systemd (el programa que arranca y vigila los servicios) guarda lo que dice cada servicio.",
     trabajo: "Cuando nginx, PHP o la base de datos no arrancan, el motivo está aquí. Con -u te quedas solo con un servicio, y con -n o --since, con lo más reciente.",
     ejemplo: [["journalctl -u nginx -n 3", "dic 18 09:58:01 srv01 nginx[811]: nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)\ndic 18 09:58:01 srv01 systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE\ndic 18 09:58:01 srv01 systemd[1]: Failed to start nginx.service - A high performance web server and a reverse proxy server."]],
     mirar: "Cada línea trae fecha, servidor, programa y mensaje. La última solo dice «ha fallado»; la causa suele estar unas líneas antes. Aquí, otro programa ya usaba el puerto 80.",
+    dentro: {
+      titulo: "Si hay mucho que enseñar, se abre un lector",
+      que: "Con pocas líneas, el resultado sale debajo y ya está. Si no cabe, ocupa toda la pantalla y abajo pone algo como «lines 1-40». Estás dentro de less, el lector de textos de la terminal: no puedes escribir comandos hasta que salgas.",
+      teclas: [["|Espacio|", "baja una pantalla; |G|, en mayúscula, va al final, donde está lo último"], ["|→|", "enseña el resto de las líneas que se cortan por la derecha"], ["|/| palabra |Intro|", "busca", "Como Ctrl+F"]],
+      salir: "Pulsa |q|. Si lo has abierto con -f, que se queda esperando líneas nuevas, pulsa |Ctrl+C|.",
+    },
   },
 
   /* ---------- Buscar ---------- */
@@ -139,6 +157,12 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     trabajo: "Es el panel de «reiniciar Apache/nginx» de tu hosting, pero en la terminal. Si una web no carga, systemctl status te dice en un segundo si el servidor web está vivo.",
     ejemplo: [["systemctl status nginx", "● nginx.service - A high performance web server and a reverse proxy server\n     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: enabled)\n     Active: active (running) since Fri 2026-12-18 08:01:22 UTC; 2h 5min ago"]],
     mirar: "Dos cosas distintas. Active: cómo está ahora (active (running) o failed). Loaded: si arrancará solo al encender el servidor (enabled) o no (disabled). status solo mira; start, stop, restart, reload y enable cambian algo y piden sudo.",
+    dentro: {
+      titulo: "A veces status se queda abierto",
+      que: "Si el resultado no cabe en la pantalla, |systemctl status| lo abre en un lector: abajo pone algo como «lines 1-23» y no te deja escribir otro comando. No se ha colgado, está esperando a que termines de leer.",
+      teclas: [["|Espacio|", "baja para leer el resto"], ["|→|", "enseña lo que se corta por la derecha"]],
+      salir: "Pulsa |q| y vuelves a la terminal. El servicio sigue como estaba: cerrar el lector no lo para.",
+    },
   },
   ps: {
     hace: "Lista los procesos, es decir, los programas que están funcionando en este momento. «ps aux» los enseña todos.",
@@ -158,7 +182,13 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Es un editor de texto dentro de la terminal: abre un archivo, lo cambias y lo guardas.",
     trabajo: "Para corregir una configuración o un archivo PHP directamente en el servidor, sin bajarlo por FTP, editarlo y volverlo a subir.",
     ejemplo: [["sudo nano /etc/hosts", "  GNU nano 7.2                  /etc/hosts\n127.0.0.1 localhost\n127.0.1.1 srv01\n\n^G Ayuda      ^O Guardar    ^W Buscar     ^X Salir"]],
-    mirar: "Arriba, qué archivo estás editando. Abajo, los atajos: ^ es la tecla Ctrl, así que ^O guarda y ^X sale. Si el archivo no es tuyo, ábrelo con sudo o no podrás guardar.",
+    mirar: "Arriba, qué archivo estás editando. Abajo, los atajos: el signo ^ quiere decir la tecla Ctrl, así que ^X es Ctrl+X. Si el archivo no es tuyo, ábrelo con sudo o no podrás guardar.",
+    dentro: {
+      titulo: "Se abre un editor a pantalla completa",
+      que: "El archivo ocupa toda la terminal y lo que escribes entra en él, como en el Bloc de notas. Ya no estás escribiendo comandos. En un servidor, el ratón no suele servir: te mueves con las flechas.",
+      teclas: [["|Ctrl+W|", "busca una palabra", "Como Ctrl+F"], ["|Ctrl+O| |Intro|", "guarda. Te enseña el nombre del archivo y con Intro lo confirmas", "Como Ctrl+S"], ["|Ctrl+X|", "sale", "Como cerrar la pestaña"]],
+      salir: "Pulsa |Ctrl+X|. Si has cambiado algo, pregunta si lo guardas: |S| es sí (|Y| si está en inglés), |N| es no. Si dices que sí, confirma el nombre con |Intro|.",
+    },
   },
   nginx: {
     hace: "nginx es el servidor web: el programa que recibe las visitas y entrega las páginas. Con «nginx -t» revisa su propia configuración sin tocar el servicio.",
