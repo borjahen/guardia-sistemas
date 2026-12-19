@@ -11,7 +11,8 @@
     "tipos": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test",
-    "verificar": "npm run tipos && npm run test && npm run build"
+    "verificar": "npm run tipos && npm run test && npm run build && npm run build:claude",
+    "build:claude": "vite build --mode claude"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
