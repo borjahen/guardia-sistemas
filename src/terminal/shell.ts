@@ -217,7 +217,7 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
     if (!o.args.length) return;
     let lleno = false;
     const aArchivo = (r: Redireccion, t: string): void => {
-      if (r.destino === "/dev/null") return;
+      if (r.destino === "/dev/null" || lleno) return;
       try { escribe(m, s.usuario, normaliza(r.destino, s.cwd), t, m.ahora, { anade: true }); } catch (e) {
         if (!(e instanceof ErrorFs) || e.codigo !== "ENOSPC") throw e;
         if (!lleno) sale.push({ canal: 2, texto: `${o.args[0] === "echo" ? "bash: " : ""}${o.args[0]}: error de escritura: ${e.message}\n` });

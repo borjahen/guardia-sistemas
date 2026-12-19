@@ -44,11 +44,11 @@ function rutas(m: Maquina, s: Sesion, palabra: string, soloCarpetas: boolean): s
 export interface Sugerencia { rotulo: string; linea: string }
 
 const OPCIONES: Record<string, string[]> = {
-  ls: ["-l", "-la", "-lR", "-ld"], tail: ["-n", "-n 20"], head: ["-n 20"], grep: ["-i", "-n", "-rn", "error"], journalctl: ["-u nginx", "-n 20", "--since today"],
-  systemctl: ["status", "start", "restart", "reload", "enable", "--failed"], nginx: ["-t", "-T"], php: ["-l"], curl: ["-I"], chown: ["-R", "www-data:www-data"], chgrp: ["-R", "www-data"],
-  chmod: ["-R", "755", "644", "u+w", "g+w"], id: ["www-data", "admin"], ps: ["aux"], ss: ["-tlpn"], sort: ["-h", "-n"], wc: ["-l"], du: ["-sh"], df: ["-h"], free: ["-h"], cp: ["-r", "-a"], rm: ["-r"], stat: [], find: [". ", "-type d", "-type f", "-user root", "! -user www-data"],
+  ls: ["-l", "-la", "-lh", "-lR", "-ld"], tail: ["-n", "-n 20"], head: ["-n 20"], grep: ["-i", "-n", "-rn", "error"], journalctl: ["-u nginx", "-n 20", "--since today"],
+  systemctl: ["status", "start", "restart", "reload", "enable", "--failed"], nginx: ["-t", "-T"], php: ["-l"], curl: ["-I"], dig: ["+short", "@ns1.dominios.example", "MX"], host: [], nslookup: [], hostname: ["-I"], lsof: ["+L1"], truncate: ["-s 0"], kill: [], ip: ["a", "-br a"], chown: ["-R", "www-data:www-data"], chgrp: ["-R", "www-data"],
+  chmod: ["-R", "755", "644", "u+w", "g+w"], id: ["www-data", "admin"], ps: ["aux"], ss: ["-tlpn"], sort: ["-h", "-n"], wc: ["-l"], du: ["-sh", "-h --max-depth=1"], df: ["-h"], free: ["-h"], cp: ["-r", "-a"], rm: ["-r"], stat: [], find: [". ", "-type d", "-type f", "-user root", "! -user www-data"],
 };
-const SIN_RUTAS = new Set(["systemctl", "journalctl", "service", "id", "groups", "whoami", "ps", "pgrep", "ss", "free", "uptime", "nginx", "curl", "history", "clear", "man", "type", "which"]);
+const SIN_RUTAS = new Set(["systemctl", "journalctl", "service", "id", "groups", "whoami", "ps", "pgrep", "ss", "free", "uptime", "nginx", "curl", "history", "clear", "man", "type", "which", "dig", "host", "nslookup", "hostname", "kill", "ip", "reboot"]);
 
 /**
  * Qué puede venir ahora: comandos al principio y, después, opciones, rutas de la avería y lo que hay en la carpeta.
@@ -73,6 +73,9 @@ export function sugerencias(m: Maquina, s: Sesion, linea: string, comandos: read
   if (cmd === "systemctl" && resto.length) { for (const u of Object.keys(m.servicios)) pon(u); return sale; }
   for (const o of OPCIONES[cmd] ?? []) if (!resto.includes(o.split(" ")[0]!)) pon(o.trim());
   if (cmd === "curl") for (const p of propias) if (p.startsWith("http")) pon(p);
+  if (["dig", "host", "nslookup"].includes(cmd)) for (const p of propias) if (/^[\w-]+(\.[\w-]+)+$/.test(p) && !resto.includes(p)) pon(p);
+  // Los procesos que no son de un servicio: los únicos que tiene sentido terminar a mano.
+  if (cmd === "kill") for (const x of m.sueltos ?? []) pon(String(x.pid));
   if (SIN_RUTAS.has(cmd)) { if (cmd === "man") for (const c of comandos) pon(c); return sale; }
   for (const r of rutas(m, s, palabra, cmd === "cd")) pon(r.trimEnd().replace(/^.*\/(?=.)/, ""), r.trimEnd());
   if (cmd === "cd" && !palabra) pon("..");

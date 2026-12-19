@@ -1,6 +1,6 @@
 # Guardia de sistemas
 
-Juego para PC y móvil con el que practicar administración de sistemas: Linux, redes, Windows/AD, infraestructura, Azure y seguridad. Antes de preguntar por un comando, lo explica; y tiene una terminal simulada en la que se escribe de verdad para arreglar tres averías de webs de clientes.
+Juego para PC y móvil con el que practicar administración de sistemas: Linux, redes, Windows/AD, infraestructura, Azure y seguridad. Antes de preguntar por un comando, lo explica; y tiene una terminal simulada en la que se escribe de verdad para arreglar seis averías de webs de clientes.
 
 **Jugar: https://borjahen.github.io/guardia-sistemas/**
 
@@ -37,7 +37,7 @@ Cada cambio que llega a `main` pasa por GitHub Actions (`.github/workflows/publi
 
 - `src/contenido/`: los retos por zonas, las fichas de comandos y sus tipos. Aquí se corrigen los textos.
 - `src/motor/`: progreso, repaso espaciado, rondas, subredes y desglose de comandos. No toca la página.
-- `src/terminal/`: el servidor simulado (disco con permisos, shell, servicios, nginx, PHP) y las averías, en `averias/`. Tampoco toca la página.
+- `src/terminal/`: el servidor simulado (disco con permisos y tamaño, shell, servicios, nginx, PHP, DNS) y las averías, en `averias/`. Tampoco toca la página.
 - `src/pantallas/`: lo que se ve y los eventos.
 - `public/datos/`: extractos de las páginas man y ejemplos de tldr-pages.
 - `pruebas/`: tests del contenido y del motor; `pruebas/e2e/`, recorrido en navegador.

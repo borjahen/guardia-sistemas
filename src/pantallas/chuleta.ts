@@ -3,7 +3,7 @@ import { esc } from "../motor/util";
 import { AVERIAS, type Averia } from "../terminal/averias";
 import { $ } from "./vistas";
 
-export const solucionHTML = (a: Averia): string => `<ol class="sol">${a.solucion.map((s) => `<li><code>${esc(s.orden)}</code><span>${esc(s.nota)}</span></li>`).join("")}</ol><p>${esc(a.porque)}</p><p>${esc(a.alternativas)}</p>`;
+export const solucionHTML = (a: Averia): string => `<ol class="sol">${a.solucion.map((s) => `<li>${s.panel ? `<b>${esc(s.orden)}</b>` : `<code>${esc(s.orden)}</code>`}<span>${esc(s.nota)}</span></li>`).join("")}</ol><p>${esc(a.porque)}</p><p>${esc(a.alternativas)}</p>`;
 
 export function pintaChuleta(): void {
   const nota = (n: Nota, i: number): string => {

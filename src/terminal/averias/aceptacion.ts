@@ -1,7 +1,7 @@
 import type { Maquina } from "../maquina";
 import { ubicacionPara, type Sitio } from "../nginx";
 import { activo, arranca, para, reinicia } from "../servicios";
-import { recorre, type Nodo } from "../vfs";
+import { bytesDe, recorre, type Nodo } from "../vfs";
 import { subeImagen, visita, type Visita } from "../web";
 import { servidorSano, WEBS } from "./servidor";
 
@@ -32,6 +32,8 @@ const responde = (v: Visita): string => (v.codigo === null ? "El navegador no pu
 
 const mesSiguiente = (t: number): number => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 3, 10); };
 const lista = (xs: string[]): string => (xs.length > 3 ? `${xs.slice(0, 3).join(", ")} y ${xs.length - 3} más` : xs.join(", "));
+/** Lo que solo puede crecer: si ocupa menos que al empezar, alguien lo ha vaciado. */
+const DATOS = /^\/var\/(lib\/mysql|backups|log|www\/[^/]+\/wp-content\/uploads)\//;
 /** Lo que no se puede borrar: las webs, la base de datos, las copias y los registros del servidor. */
 const IMPORTA = /^\/var\/(www|lib\/mysql|backups|log)\//;
 const deWeb = (ruta: string): string => ruta.replace(/^\/var\/www\/[^/]+\//, "");
@@ -73,15 +75,18 @@ export function acepta(m: Maquina, web: Web, partida?: Maquina): Aceptacion {
   // 4. Nada roto por el camino, comparado con el servidor sano.
   const actual = new Map<string, Nodo>(recorre(m.raiz, "/")), perdidos: string[] = [], duenos: { ruta: string; es: string; era: string }[] = [], abiertos: string[] = [];
   const antes = new Map<string, Nodo>(recorre(sano.raiz, "/"));
+  const vacios: string[] = [];
   for (const [r, n] of antes) {
     const a = actual.get(r);
+    if (a?.tipo === "archivo" && n.tipo === "archivo" && DATOS.test(r) && bytesDe(a) < bytesDe(n)) vacios.push(r);
     if (!a) { if (IMPORTA.test(r)) perdidos.push(r); continue; }
     if (!r.startsWith(`${raiz}/`) && r !== raiz && a.dueno !== n.dueno) duenos.push({ ruta: r, es: a.dueno, era: n.dueno });
   }
   for (const [r, n] of actual) if (n.tipo !== "enlace" && (n.modo & 0o002) && !((antes.get(r)?.modo ?? 0) & 0o002)) abiertos.push(r);
   const fotos = perdidos.filter((r) => /\.jpg$/.test(r)), otros = perdidos.filter((r) => !/\.jpg$/.test(r));
   if (fotos.length) avisos.push(`Han desaparecido fotos que el cliente ya tenía: ${lista(fotos.map(deWeb))}. Una carpeta nueva y vacía deja subir, pero no devuelve lo que había.`);
-  if (otros.length) avisos.push(`Falta algo que antes estaba: ${lista(otros.map((r) => (r.startsWith(`${raiz}/`) ? deWeb(r) : r)))}. Recupéralo: la web lo necesita.`);
+  if (otros.length) avisos.push(`Falta algo que antes estaba: ${lista(otros.map((r) => (r.startsWith(`${raiz}/`) ? deWeb(r) : r)))}. Hace falta. Si no lo puedes recuperar de una copia, empieza de nuevo.`);
+  if (vacios.length) avisos.push(`Has vaciado algo que no tenía nada que ver con esta avería: ${lista(vacios)}. Eso no se recupera. En un servidor real tirarías de la copia; aquí, empieza de nuevo.`);
   if (duenos.length) avisos.push(`Ha cambiado el dueño de cosas que no son de esta web: ${lista(duenos.map((d) => `${d.ruta} es ahora de ${d.es} y debería ser de ${d.era}`))}. ${duenos.length > 3 ? "En un servidor real eso rompe otros programas: el cambio tenía que quedarse en la carpeta del cliente." : "Un archivo movido con mv conserva el dueño que tenía. Devuélveselo con chown, como administrador."}`);
   if (abiertos.length) avisos.push(`Funciona, pero no es seguro: ${abiertos.length === 1 ? "hay un elemento que" : `hay ${abiertos.length} elementos que`} cualquier usuario o programa del servidor puede modificar, empezando por ${abiertos[0]!.replace(`${raiz}/`, "")}. Si alguien entra en otra web de este servidor, podrá cambiarlo. Lo normal es 755 en las carpetas y 644 en los archivos.`);
   return { fallo: null, avisos };

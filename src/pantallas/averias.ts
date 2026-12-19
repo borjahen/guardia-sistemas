@@ -5,6 +5,7 @@ import { AVERIAS, type Averia } from "../terminal/averias";
 import { conectaChuleta, pintaChuleta } from "./chuleta";
 import { explicacionHTML } from "./explicacion";
 import { editorAbierto, pideSalir } from "./editor";
+import { cierraPanel, panelAbierto } from "./panel-dns";
 import { abreTerminal, averiaAbierta, averiaEnCurso, cierraTerminal, conectaTerminal, reanudaTerminal, traeDeLaPrimeraVersion, type ModoAveria } from "./terminal";
 import { $, mostrar, vista } from "./vistas";
 
@@ -55,6 +56,7 @@ export function reanudaAveria(): boolean {
 /** Atrás desde la terminal: con el editor abierto solo cierra el editor, preguntando si hay cambios. Devuelve si se ha salido. */
 export function atrasEnAveria(): boolean {
   if (editorAbierto()) { pideSalir(); return false; }
+  if (panelAbierto()) { cierraPanel(); return false; }
   cierraTerminal(false);
   return true;
 }

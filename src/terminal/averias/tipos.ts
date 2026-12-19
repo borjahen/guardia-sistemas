@@ -35,9 +35,12 @@ export interface Averia {
   prueba: string;
   revisa: (m: Maquina) => Revision;
   pasos: PasoAveria[];
+  /** Dominio cuyo panel de DNS se puede abrir desde la avería. */
+  panel?: string;
   /** Fichas del teclado táctil propias de esta avería, además de las comunes. */
   fichas: string[];
-  solucion: { orden: string; nota: string }[];
+  /** `panel`: no es un comando, sino algo que se hace en el panel de DNS. */
+  solucion: { orden: string; nota: string; panel?: true }[];
   porque: string;
   alternativas: string;
 }

@@ -10,6 +10,8 @@ const TEXTO_RUTA: Record<string, [string, string]> = {
   inf: ["Infra", "<b>Paso 2b</b>: virtualización, copias y su restauración, en el mismo laboratorio que Windows."],
   az: ["Azure", "<b>Paso 3</b>: AZ-900 como primer paso y después AZ-104, la que nombran las ofertas."],
 };
+/** La lista de averías va en otro trozo, que solo se carga al entrar. Una prueba comprueba que coincide. */
+export const AVERIAS_TOTAL = 6;
 const corto = (z: string): string => TEXTO_RUTA[z]![0];
 
 export function pintaInicio(): void {
@@ -41,7 +43,7 @@ export function pintaInicio(): void {
   $("#nowP").innerHTML = `${toca.map((z) => TEXTO_RUTA[z]![1]).join(" ")} Llevas ${llevas}${siguiente ? `; al llegar al ${Math.round(META * 100)}\u00a0% pasarás a ${siguiente.map(corto).join(" e ")}` : ""}. Sin prisa: avanza con tu progreso, no con fechas.`;
 
   const n = Object.keys(estado.averias).length, notas = estado.chuleta.length;
-  $("#averiasS").textContent = n ? `${n} de 3 resueltas` : "Tres webs de clientes caídas: entra en el servidor y arréglalas";
+  $("#averiasS").textContent = n ? `${n} de ${AVERIAS_TOTAL} resueltas` : "Seis avisos de clientes: entra en el servidor y arréglalos";
   $("#chuletaS").textContent = notas ? `${notas} ${notas === 1 ? "nota tuya" : "notas tuyas"}: qué lo arregló y por qué` : "Lo que apuntas al cerrar cada avería";
   const repasos = repasosDeHoy().length;
   $("#dailyS").textContent = repasos ? `10 retos: ${Math.min(repasos, 5)} ${repasos === 1 ? "repaso" : "repasos"} y temas nuevos` : "10 retos: temas nuevos de lo que toca y algo de Linux";

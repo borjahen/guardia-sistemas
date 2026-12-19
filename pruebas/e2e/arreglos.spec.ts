@@ -353,55 +353,67 @@ test("actualizar en una pestaña no hace perder el texto sin guardar de otra", a
 });
 
 // PUBLICADA: carpeta con la build que hay ahora mismo en la web, para probar el salto desde ella.
-test("desde la versión publicada se llega a esta sin perder el progreso", async ({ context }) => {
+test("desde la versión publicada: avisa, se actualiza al pulsarlo y no se pierde nada", async ({ context }) => {
   test.skip(!process.env.PUBLICADA, "Falta PUBLICADA con la build anterior");
-  const { url, carpeta, srv } = await publica();
+  const { url, carpeta, srv } = await publica(), page = await context.newPage();
   carpeta.v = process.env.PUBLICADA!;
-  let page = await context.newPage();
   await page.goto(url);
-  await page.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
-  await page.reload();
-  // Progreso hecho con la versión publicada: un reto, una avería cerrada y otra a medias.
-  await page.locator('[data-z="rd"]').click();
-  await page.locator('[data-l="rd1"]').click();
-  await page.evaluate(() => { const b = document.querySelector<HTMLElement>(".opt, .mi")!; b.click(); });
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  // Con la publicada: un reto contestado, una avería cerrada con su nota y las otras dos a medias.
+  await leccion(page, "rd", "rd1");
+  await page.evaluate(() => document.querySelector<HTMLElement>(".opt, .mi")!.click());
   if (await page.locator("#pCheck").isEnabled()) await page.locator("#pCheck").click();
   await page.locator("#pClose").click();
-  await page.locator("#zBack").click();
-  for (const [id, ls] of [["permisos", ["sudo chown -R www-data:www-data /var/www/estudiomarea.es/wp-content/uploads"]], ["error500", ["tail -n 2 /var/log/nginx/error.log", "cd /tmp"]]] as const) {
-    if (id === "permisos") await page.locator("#bAverias").click();
-    await page.locator(`[data-a="${id}"][data-m="guiada"]`).click();
-    if (await page.locator("#previa").isVisible()) await page.evaluate(() => { while (!document.querySelector<HTMLElement>("#previa")!.hidden) document.querySelector<HTMLElement>("#vNext")!.click(); });
-    for (const l of ls) await orden(page, l);
-    if (id !== "permisos") break;
-    await verGuia(page);
-    await page.locator('[data-q="probar"]').click();
-    await page.locator('[data-q="cerrar"]').click();
-    await page.locator("#cCmd").fill("chown -R");
-    await page.locator("#cPor").fill("Los archivos eran de root");
-    await page.locator("#cForm [type=submit]").click();
-    await page.locator("#cFin").click();
-  }
-  const antes = await guardado(page);
-  expect(antes.averias.permisos.guiada).toBeGreaterThan(0);
-  // Se publica la nueva. La antigua no avisa: entra al cerrar el juego y volver a abrirlo.
-  carpeta.v = "dist";
-  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
-  await page.waitForTimeout(800);
-  await page.close();
-  page = await context.newPage();
-  await page.goto(url);
-  if (!(await page.locator("#nueva").count())) { await page.close(); page = await context.newPage(); await page.goto(url); }
-  await expect(page.locator("#nueva")).toHaveCount(1);
-  expect(await guardado(page)).toEqual(antes);
-  // La avería a medias se abre sola, con lo tecleado y los diagnósticos ya hechos.
-  await expect(page.locator("#term")).toBeVisible();
-  await expect(page.locator("#tPant")).toContainText("cd /tmp");
-  await verGuia(page);
-  await expect(page.locator("#tGuia .pasos li.ya, #tGuia .tresumen")).not.toHaveCount(0);
-  await orden(page, "sudo cp /var/backups/webs/panaderia-sol.es/2026-12-17/functions.php /var/www/panaderia-sol.es/wp-content/themes/sol/functions.php");
+  const sale = page.locator("#qSi:visible, #zBack:visible");
+  await sale.first().click();
+  await expect(page.locator("#zone:visible, #home:visible")).toBeVisible();
+  if (await page.locator("#zBack").isVisible()) await page.locator("#zBack").click();
+  await entraEnAveria(page, "permisos");
+  await orden(page, "sudo chown -R www-data:www-data /var/www/estudiomarea.es/wp-content/uploads");
   await verGuia(page);
   await page.locator('[data-q="probar"]').click();
-  await expect(page.locator(".revis.ok")).toBeVisible();
+  await page.locator('[data-q="cerrar"]').click();
+  await page.locator("#cCmd").fill("chown -R");
+  await page.locator("#cPor").fill("Los archivos eran de root");
+  await page.locator("#cForm [type=submit]").click();
+  await page.locator("#cFin").click();
+  for (const [id, l] of [["error500", "tail -n 2 /var/log/nginx/error.log"], ["servicio", "systemctl status nginx"]] as const) {
+    await page.locator(`[data-a="${id}"][data-m="guiada"]`).click();
+    if (await page.locator("#previa").isVisible()) await page.locator("#vYa").click();
+    await orden(page, l);
+    await orden(page, `touch mia-${id}`);
+    await page.locator("#tClose").click();
+  }
+  await page.locator("#aBack").click();
+  const antes = await guardado(page), partidas = await page.evaluate(() => Object.keys(localStorage).sort());
+  expect(antes.averias.permisos.guiada).toBeGreaterThan(0);
+
+  carpeta.v = "dist";
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+  await expect(page.locator("#nueva")).toBeVisible();
+  await page.locator("#nuevaB").click();
+  await expect(page.locator("#averiasS")).toHaveText("1 de 6 resueltas");
+  expect(await guardado(page)).toEqual(antes);
+  expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(partidas);
+  await expect(page.locator("#nueva")).toBeHidden();
+  await page.locator("#bChuleta").click();
+  await expect(page.locator("#chLista")).toContainText("Los archivos eran de root");
+  await page.locator("#cBack").click();
+  // Las partidas a medias siguen con lo tecleado, sus archivos y sus diagnósticos, y se pueden terminar.
+  await page.locator("#bAverias").click();
+  for (const [id, arreglo] of [["error500", "sudo cp /var/backups/webs/panaderia-sol.es/2026-12-17/functions.php /var/www/panaderia-sol.es/wp-content/themes/sol/functions.php"], ["servicio", "sudo cp /var/backups/webs/cafeteria-luz.es/2026-12-17/nginx.conf /etc/nginx/sites-available/cafeteria-luz.es && sudo systemctl start nginx"]] as const) {
+    await page.locator(`[data-sigue="${id}"]`).click();
+    await expect(page.locator("#tPant")).toContainText(`touch mia-${id}`);
+    await orden(page, "ls; df -h");
+    await expect(page.locator("#tPant")).toContainText(`mia-${id}`);
+    await expect(page.locator("#tPant")).toContainText("22% /");
+    // Las dos órdenes enseñan el fallo y su motivo.
+    await expect(page.locator("#tGuia .pasos li.ya")).toHaveCount(2);
+    await orden(page, arreglo);
+    await verGuia(page);
+    await page.locator('[data-q="probar"]').click();
+    await expect(page.locator(".revis.ok")).toBeVisible();
+    await page.locator("#tClose").click();
+  }
   srv.close();
 });

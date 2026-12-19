@@ -86,7 +86,7 @@ pintaInicio();
 if (reanuda()) ultima = modoEnJuego()!;
 else {
   mostrar("home");
-  if (["", ".error500", ".permisos", ".servicio"].some((x) => leeDato(`guardia.averia.v1${x}`)?.includes('"abierta":true'))) void conTerminal((t) => t.reanudaAveria());
+  if (["", ".error502", ".error500", ".permisos", ".servicio", ".dominio", ".disco"].some((x) => leeDato(`guardia.averia.v1${x}`)?.includes('"abierta":true'))) void conTerminal((t) => t.reanudaAveria());
 }
 // Pide al navegador que no borre el progreso si anda justo de espacio.
 void navigator.storage?.persist?.();

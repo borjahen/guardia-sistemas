@@ -70,7 +70,7 @@
       </div>
       <div class="actions">
         <button class="big primary" id="bDaily">Guardia diaria<small id="dailyS">10 retos: repasos de hoy y temas nuevos de lo que toca</small></button>
-        <button class="big" id="bAverias">Averías en la terminal<small id="averiasS">Tres webs de clientes caídas: entra en el servidor y arréglalas</small></button>
+        <button class="big" id="bAverias">Averías en la terminal<small id="averiasS">Seis avisos de clientes: entra en el servidor y arréglalos</small></button>
         <button class="big" id="bFails">Repasar fallos<small id="failsS">Lo que fallaste hace poco</small></button>
         <button class="big" id="bSubnet">Subredes sin fin<small>Calcula red, difusión y hosts, con la vista en binario mientras te haga falta</small></button>
         <button class="big" id="bExam">Simulacro tipo test<small>20 preguntas en 24 minutos; los fallos restan</small></button>
@@ -166,6 +166,10 @@
       <div class="tfichas" id="tSug" role="group" aria-label="Sugerencias"></div>
       <div class="tfichas teclas" id="tTeclas" role="group" aria-label="Símbolos y teclas"></div>
     </div>
+  </div>
+  <div class="editor panel" id="dns" hidden role="dialog" aria-modal="true" aria-labelledby="dnsT">
+    <div class="edbar"><b>Panel de DNS · <span id="dnsT"></span></b><button class="x" id="dnsX" aria-label="Cerrar el panel de DNS">×</button></div>
+    <div class="dcuerpo" id="dnsCuerpo"></div>
   </div>
   <div class="editor" id="ed" hidden role="dialog" aria-modal="true" aria-labelledby="edT">
     <div class="edbar"><b id="edT"></b><span id="edPos"></span></div>

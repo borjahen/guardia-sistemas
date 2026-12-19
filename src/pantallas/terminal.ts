@@ -5,13 +5,14 @@ import { esc } from "../motor/util";
 import { apuntaEvidencias, AVERIAS, hecha, pasoActual as pasoDe, pasosHechos, ponAlDia, type Averia, type Revision } from "../terminal/averias";
 import { guardaEditor } from "../terminal/comandos/texto";
 import { completa, sugerencias } from "../terminal/completar";
-import { nuevaSesion, pasaTiempo, type Maquina, type Sesion } from "../terminal/maquina";
+import { horaReloj, nuevaSesion, pasaTiempo, type Maquina, type Sesion } from "../terminal/maquina";
 import type { Efecto, Trozo } from "../terminal/proceso";
 import { ejecuta, prompt } from "../terminal/shell";
 import { solucionHTML } from "./chuleta";
 import { abreEditor, cierraEditor, conectaEditor, editorAbierto } from "./editor";
 import { abreExplicacion, abreManual, manualAbierto } from "./manual";
-import { $, mostrar, vista } from "./vistas";
+import { abrePanel, cierraPanel, conectaPanel, panelAbierto } from "./panel-dns";
+import { $, anuncia, mostrar, vista } from "./vistas";
 
 export type ModoAveria = "guiada" | "solo";
 
@@ -108,6 +109,7 @@ function monta(): void {
   plegada = matchMedia("(max-width:860px)").matches && p.s.historial.length > 0;
   indice = p.s.historial.length;
   cierraEditor();
+  if (panelAbierto()) cierraPanel();
   $("#term").classList.remove("cerrando");
   $("#tTitulo").textContent = a.nombre;
   $("#tModo").textContent = p.modo === "guiada" ? "Con guía" : "En solitario";
@@ -178,6 +180,34 @@ function aplica(e: Efecto): void {
   }
 }
 
+/* ---------- panel de DNS ---------- */
+/** IP que han salido en la terminal, para poder tocarlas en vez de escribirlas. Sin las del propio equipo. */
+function ipsVistas(): string[] {
+  const t = P!.pantalla.filter((l) => l.tipo === "1").map((l) => l.texto).join("\n");
+  return [...new Set([...t.matchAll(/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g)].map((x) => x[0]))].filter((ip) => !/^(127|0|255)\./.test(ip) && !/\.(0|255)$/.test(ip)).slice(-6);
+}
+function adelantaHora(): void {
+  const p = P!;
+  pasaTiempo(p.m, 3600);
+  p.revision = null;
+  const texto = `Ha pasado una hora: son las ${horaReloj(p.m.ahora).slice(0, 5)}.`;
+  escribe([{ tipo: "nota", texto }]);
+  anuncia(texto);
+  refresca();
+}
+function panel(): void {
+  const p = P!;
+  abrePanel({
+    zona: a.panel!, m: p.m, vistas: ipsVistas, adelanta: adelantaHora, cierra: () => { refresca(); enfoca(); },
+    cambia: () => {
+      pasaTiempo(p.m, 20);
+      p.revision = null;
+      escribe([{ tipo: "nota", texto: `Panel de DNS. ${p.m.dns!.cambios[0] ?? ""}` }]);
+      refresca();
+    },
+  });
+}
+
 function historial(d: number): void {
   const h = P!.s.historial, i = entrada();
   if (indice === h.length) borrador = i.value;
@@ -233,13 +263,14 @@ function pintaGuia(): void {
   const pasos = a.pasos.map((x, k) => ({ x, clase: hechos[k] ? "ya" : k === i ? "ahora" : "" })).filter((y) => !resuelta || y.clase === "ya");
   const fichasExpl = resuelta ? [] : guiada && paso ? paso.comandos : a.requiere;
   guia.classList.toggle("plegada", plegada);
-  guia.innerHTML = `<div class="tresumen"><p>${esc(resumen)}</p><button class="btn" data-q="plegar" aria-expanded="${!plegada}">${plegada ? "Ver guía" : "Ocultar"}</button></div>
+  guia.innerHTML = `<div class="tresumen"><p>${esc(resumen)}</p>${a.panel && !resuelta ? `<button class="btn" data-q="panel">DNS</button>` : ""}<button class="btn" data-q="plegar" aria-expanded="${!plegada}">${plegada ? "Ver guía" : "Ocultar"}</button></div>
     ${r ? revisionHTML(r) : ""}
     <div class="ticket"><div class="th"><span>Ticket</span>${esc(a.ticket.de)}</div><p>${esc(a.ticket.texto)}</p></div>
     ${guiada && pasos.length ? `<ol class="pasos">${pasos.map(({ x, clase }) => `<li class="${clase}">${clase === "ya" ? '<span class="oculto">Hecho: </span>' : ""}${esc(x.titulo)}</li>`).join("")}</ol>` : ""}
     ${fichasExpl.length ? `<div class="expls"><small>${guiada ? "Para este paso te ayudan" : "Comandos que puedes necesitar"}</small>${fichasExpl.map((k) => `<button class="chipm" data-e="${esc(k)}">${esc(tituloExplicacion(k))}</button>`).join("")}</div>` : ""}
     ${vistas && !resuelta ? `<div class="pistas">${paso!.pistas.slice(0, vistas).map((x) => `<p>${esc(x)}</p>`).join("")}</div>` : ""}
     <div class="tbots">
+      ${a.panel && !resuelta ? `<button class="btn" data-q="panel">Abrir el panel de DNS</button><button class="btn" data-q="hora">Adelantar una hora</button>` : ""}
       ${quedan && !resuelta ? `<button class="btn" data-q="pista">${vistas ? "Otra pista" : "Dame una pista"}</button>` : ""}
       ${vistas && !quedan && !resuelta ? `<p style="color:var(--mute)">No hay más pistas para este paso. Relee la última con la terminal delante.</p>` : ""}
       <button class="btn${r?.limpia ? "" : " primary"}" data-q="probar">${esc(a.prueba)}</button>
@@ -266,6 +297,8 @@ function accion(q: string, b: HTMLElement): void {
       refresca();
       $("#tGuia").scrollTop = 0;
       break;
+    case "panel": panel(); break;
+    case "hora": adelantaHora(); break;
     case "cerrar": pintaCierre(); break;
     case "reiniciar":
       if (b.dataset.seguro) abreTerminal(a, p.modo);
@@ -277,14 +310,14 @@ function accion(q: string, b: HTMLElement): void {
 /* ---------- cierre: qué lo resolvió y por qué ---------- */
 const MIN_PORQUE = 15;
 function pintaCierre(): void {
-  const p = P!, usados = [...new Set([...p.s.historial].reverse())].filter((l) => !/^(clear|history|exit)$/.test(l)).slice(0, 8);
+  const p = P!, usados = [...new Set([...(a.panel ? p.m.dns!.cambios.map((c) => `Panel de DNS. ${c}`) : []), ...[...p.s.historial].reverse()])].filter((l) => !/^(clear|history|exit)$/.test(l)).slice(0, 8);
   cerrando = true;
   $("#term").classList.add("cerrando");
   $("#tGuia").classList.remove("plegada");
   $("#tGuia").innerHTML = `<form class="cierre" id="cForm">
     <h2>Cierra la avería</h2>
     <p>Escríbelo con tus palabras, como una nota para ti dentro de seis meses. Se guarda en tu chuleta.</p>
-    <label for="cCmd">¿Qué comando lo resolvió?</label>
+    <label for="cCmd">${a.panel ? "¿Qué cambio lo resolvió?" : "¿Qué comando lo resolvió?"}</label>
     <input id="cCmd" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off">
     <div class="pool">${usados.map((l) => `<button type="button" class="chip" data-c="${esc(l)}">${esc(l)}</button>`).join("")}</div>
     <label for="cPor">¿Por qué funcionó?</label>
@@ -330,6 +363,7 @@ function cierra(comando: string, porque: string, sinGuardar = false): void {
 export function cierraTerminal(volver = true): void {
   if (P) { P.abierta = false; guarda(); P = null; }
   cierraEditor();
+  if (panelAbierto()) cierraPanel();
   if (volver) alSalir();
 }
 
@@ -352,6 +386,7 @@ export function conectaTerminal(salir: () => void, verChuleta: () => void): void
   alSalir = salir;
   alVerChuleta = verChuleta;
   conectaEditor();
+  conectaPanel();
   const boton = (e: Event, s: string): HTMLElement | null => (e.target as HTMLElement).closest<HTMLElement>(s);
   $("#tTeclas").innerHTML = TECLAS.map((k) => `<button type="button" data-k="${esc(k)}"${k === "Intro" ? ' class="intro"' : ""}${k === "⌫" ? ' aria-label="Borrar la última palabra"' : ""}>${esc(k)}</button>`).join("");
   $("#tForm").addEventListener("submit", (e) => { e.preventDefault(); intro(); });
@@ -365,7 +400,7 @@ export function conectaTerminal(salir: () => void, verChuleta: () => void): void
   $("#tClose").addEventListener("click", () => { if (cerrando && P) monta(); else cierraTerminal(); });
   // Tocar la pantalla de la terminal lleva al campo, salvo que se esté seleccionando texto.
   $("#tPant").addEventListener("click", () => { if (!getSelection()?.toString()) entrada().focus({ preventScroll: true }); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && vista() === "term" && !manualAbierto() && !editorAbierto() && cerrando && P) monta(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && vista() === "term" && !manualAbierto() && !editorAbierto() && !panelAbierto() && cerrando && P) monta(); });
   // En iOS el teclado tapa la página sin cambiar su altura: se ajusta a lo que queda visible.
   const vv = window.visualViewport;
   vv?.addEventListener("resize", () => {

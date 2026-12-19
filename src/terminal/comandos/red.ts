@@ -1,4 +1,4 @@
-import { ANTIGUO } from "../dns";
+import { ANTIGUO, direcciones, zonaDe } from "../dns";
 import { fechaHttp, IP_PRIVADA, IP_PUBLICA, type Maquina } from "../maquina";
 import { NoSimulado, opciones, type Comando } from "../proceso";
 import { ErrorFs, escribe, lee } from "../vfs";
@@ -22,7 +22,8 @@ const curl: Comando = (p) => {
       const u = url.match(/^(?:(https?):\/\/)?([^/:?]+)(?::(\d+))?([/?].*)?$/i);
       if (!u) { p.err(`curl: (3) URL rejected: Malformed input to a URL function`); codigo = 3; break; }
       const esquema = (u[1] ?? "http").toLowerCase(), nombre = u[2]!, puerto = Number(u[3] ?? (esquema === "https" ? 443 : 80));
-      const fijada = o.get("r")?.split(":"), ip = fijada && fijada[0] === nombre && Number(fijada[1]) === puerto ? fijada[2]! : nombre;
+      const fijada = o.get("r")?.split(":"), ip = fijada && fijada[0] === nombre && Number(fijada[1]) === puerto ? fijada[2]! : esLocal(p.m, nombre) ? nombre : (p.m.dns && zonaDe(p.m.dns, nombre) ? (direcciones(p.m, nombre)[0] ?? "") : nombre);
+      if (!ip) { p.err(`curl: (6) Could not resolve host: ${nombre}`); codigo = 6; break; }
       if (ip === ANTIGUO) {
         const cuerpo = paginaAntigua(cabecera ?? nombre);
         if (o.has("I") || o.has("i")) p.sal(`HTTP/1.1 200 OK\nDate: ${fechaHttp(p.m.ahora)}\nServer: Apache\nContent-Type: text/html; charset=UTF-8\n`);

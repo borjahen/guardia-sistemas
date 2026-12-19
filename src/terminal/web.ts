@@ -127,7 +127,7 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
   if (!raiz) return dePhp(m, 200, "");
   if (log?.archivo && log.avisos.length) apuntaDepuracion(m, log.archivo, log.avisos.map((a) => `PHP Warning:  ${a.mensaje} in ${a.ruta} on line ${a.linea}`), log.veces);
   if (!existe(m, "www-data", `${raiz}/wp-config.php`)) return dePhp(m, 302, "", [["Location", `https://${p.nombre}/wp-admin/setup-config.php`]]);
-  if (!activo(m, "mysql")) return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
+  if (!activo(m, "mysql") || !existe(m, "root", `/var/lib/mysql/${constante(partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo, "DB_NAME") ?? ""}`)) return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
   // MySQL no da error cuando no puede escribir: se queda esperando a que alguien libere espacio, y nginx se cansa antes.
   if (p.metodo === "POST" && libre(m, "mysql") < 4) {
     errorNginx(m, s, p, "upstream timed out (110: Connection timed out) while reading response header from upstream", arriba.slice(0, -1));

@@ -4,6 +4,7 @@ import { explicacion } from "../src/motor/ensenanza";
 import { completa, sugerencias } from "../src/terminal/completar";
 import { guardaEditor } from "../src/terminal/comandos/texto";
 import { nuevaSesion, type Maquina, type Sesion } from "../src/terminal/maquina";
+import { ponRegistro } from "../src/terminal/dns";
 import { revisaPhp } from "../src/terminal/php";
 import { ejecuta, prompt } from "../src/terminal/shell";
 import { archivoEn, en, servidorSano } from "../src/terminal/averias/servidor";
@@ -172,7 +173,7 @@ describe("en todas las averías", () => {
   it("cada comando de la solución se explica antes de empezar", () => {
     for (const x of AVERIAS) {
       for (const k of x.requiere) expect(explicacion(k), k).not.toBeNull();
-      for (const s of x.solucion) expect(x.requiere, s.orden).toContain(s.orden.replace(/^sudo /, "").split(" ")[0]);
+      for (const s of x.solucion) if (!s.panel) expect(x.requiere, s.orden).toContain(s.orden.replace(/^sudo /, "").split(" ")[0]);
     }
   });
   it("se puede resolver con las fichas tocables: todo lo que hace falta está a un toque", () => {
@@ -195,16 +196,17 @@ describe("en todas las averías", () => {
     }
   });
   it("la solución de referencia funciona y completa los pasos", () => {
-    const arreglos: Record<string, [string, (x: string) => string]> = { error500: ["las 14:00.'\n", (x) => x.replace("las 14:00.'\n", "las 14:00.';\n")], servicio: ["64M\n", (x) => x.replace("64M\n", "64M;\n")], permisos: ["", (x) => x] };
+    const arreglos: Record<string, [string, (x: string) => string]> = { error500: ["las 14:00.'\n", (x) => x.replace("las 14:00.'\n", "las 14:00.';\n")], servicio: ["64M\n", (x) => x.replace("64M\n", "64M;\n")], permisos: ["", (x) => x], disco: ["", (x) => x.replace("'WP_DEBUG', true", "'WP_DEBUG', false")] };
     for (const x of AVERIAS) {
       const t = monta(x.id);
-      for (const s of x.solucion) if (s.orden.includes("nano")) edita(t, s.orden, arreglos[x.id]![1]); else expect(t.sim(s.orden), s.orden).toBe(false);
+      for (const s of x.solucion) if (s.panel) ponRegistro(t.m.dns!, x.panel!, { tipo: "A", nombre: "@", valor: "203.0.113.20", ttl: 3600 }, t.m.dns!.zonas[x.panel!]!.find((r) => r.tipo === "A")!.id); else if (s.orden.includes("nano")) edita(t, s.orden, arreglos[x.id]![1]); else expect(t.sim(s.orden), s.orden).toBe(false);
+      if (x.panel) t.m.ahora += 3600e3;
       expect(x.revisa(t.m), x.id).toMatchObject({ ...BIEN, avisos: [] });
-      expect(t.pasos(), x.id).toEqual([true, true, true, true]);
+      expect(t.pasos(), x.id).toEqual(x.pasos.map(() => true));
     }
   });
   it("al empezar no hay ningún paso hecho", () => {
-    for (const x of AVERIAS) { expect(monta(x.id).pasos(), x.id).toEqual([false, false, false, false]); }
+    for (const x of AVERIAS) { expect(monta(x.id).pasos(), x.id).toEqual(x.pasos.map(() => false)); }
   });
   it("el servidor se puede guardar como JSON y seguir", () => {
     const t = monta("servicio"), m = JSON.parse(JSON.stringify(t.m)) as Maquina;

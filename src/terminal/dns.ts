@@ -125,5 +125,5 @@ export function quitaRegistro(d: Dns, zona: string, id: number): void {
   d.zonas[zona] = d.zonas[zona]!.filter((x) => x !== r);
   d.cambios.unshift(`Borrado: ${escrito(r)}`);
 }
-/** Minutos que faltan para que el DNS local vuelva a preguntar por un nombre. */
-export const faltan = (m: Maquina, nombre: string): number => Math.max(0, ...Object.entries(m.dns!.cache).filter(([k]) => k.startsWith(`${nombre} `)).map(([, c]) => Math.ceil((c.caduca - m.ahora) / 60e3)));
+/** Minutos que faltan para que el DNS local vuelva a preguntar en qué IP está un nombre. */
+export const faltan = (m: Maquina, nombre: string): number => Math.max(0, Math.ceil(((m.dns!.cache[`${nombre} A`]?.caduca ?? 0) - m.ahora) / 60e3));
