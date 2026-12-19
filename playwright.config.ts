@@ -13,5 +13,5 @@ export default defineConfig({
     { name: "pc", use: { viewport: { width: 1280, height: 800 } } },
     { name: "movil", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } },
   ],
-  webServer: publicada ? undefined : { command: "npx vite preview --port 4317 --strictPort", url: "http://localhost:4317", reuseExistingServer: true },
+  webServer: publicada ? undefined : { command: "npx vite preview --port 4317 --strictPort --bypass-lock", url: "http://localhost:4317", reuseExistingServer: true },
 });

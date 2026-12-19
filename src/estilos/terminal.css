@@ -100,3 +100,5 @@
 .tresumen{display:flex;gap:8px;align-items:center}
 .tresumen p{flex:1;font-size:15px;line-height:1.35}
 .tresumen .btn{min-height:44px;padding:6px 12px;font-size:15px}
+#previa .pfoot .in{flex-wrap:wrap}
+#previa .pfoot .btn{flex:1 1 auto}

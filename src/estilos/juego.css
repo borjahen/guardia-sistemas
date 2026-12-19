@@ -30,10 +30,10 @@
 .term pre+.cl{margin-top:8px}
 .cl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:38px}
 .pr{color:var(--ok);margin-right:4px;white-space:nowrap}
-.tk{font:500 15px var(--fm);background:#163a44;border:0;border-radius:6px;padding:6px 9px;min-height:36px;color:var(--ink)}
+.tk{font:500 15px var(--fm);background:#163a44;border:0;border-radius:6px;padding:6px 11px;min-height:44px;min-width:44px;color:var(--ink)}
 .cur{display:inline-block;width:9px;height:19px;background:var(--termink);animation:blink 1s steps(2) infinite}
 .tools{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--mute);font-size:14px}
-.tools button{flex:none;min-height:40px;padding:6px 12px;border-radius:10px;border:0;background:var(--pan);font:600 14px var(--fd)}
+.tools button{flex:none;min-height:44px;padding:6px 12px;border-radius:10px;border:0;background:var(--pan);font:600 14px var(--fd)}
 .pool{display:flex;flex-wrap:wrap;gap:10px}
 .chip{font:500 16px var(--fm);min-height:46px;padding:8px 13px;border-radius:10px;border:0;background:var(--pan2);box-shadow:inset 0 -3px 0 #00000045}
 .chip[disabled]{opacity:.22;cursor:default}
@@ -53,7 +53,7 @@
 .mi.sel{border-color:var(--warn);background:#1d4c57}
 .mi.done{opacity:.55;cursor:default}
 .mi.bad{border-color:var(--acc);animation:shake .3s}
-.mi .pc{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.mi .pc{position:relative;display:inline-block;min-width:20px;font:700 13px/20px var(--fd);text-align:center;color:#06181d;border-radius:10px;margin-right:8px;vertical-align:middle}
 @keyframes shake{25%{transform:translateX(-5px)}75%{transform:translateX(5px)}}
 
 .ticket{background:#f3efe6;color:#1d2a2e;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;box-shadow:0 6px 0 #061a20}
@@ -89,3 +89,7 @@
 .sheet .btn{width:100%;margin-top:4px}
 .ex{line-height:1.5}
 @keyframes up{from{transform:translateY(40px);opacity:0}}
+h1:focus,h2:focus,#pQ:focus,#pKind:focus,.sq:focus,.expl h3:focus{outline:0}
+.opt.good .n{color:#06281c;background:var(--ok);border-color:var(--ok)}
+.opt.bad .n{color:var(--accd);background:var(--acc);border-color:var(--acc)}
+@media(max-width:520px){.bb{flex-wrap:nowrap;font-size:12.5px;letter-spacing:0}.bb i{width:min(1.2ch,calc((100vw - 78px)/35))}.bb u{width:min(1ch,calc((100vw - 78px)/35))}}
