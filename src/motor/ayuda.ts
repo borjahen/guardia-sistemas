@@ -33,6 +33,7 @@ export function ajustaAyuda(tema: string, bien: boolean, conPista: boolean): "su
     t.mal++;
     if (t.mal >= PARA_BAJAR) { t.mal = 0; if (t.nivel > 0) { t.nivel--; cambio = "baja"; } }
   }
+  t.t = Date.now();
   estado.temas[tema] = t;
   guardar();
   return cambio;
