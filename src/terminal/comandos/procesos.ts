@@ -1,7 +1,7 @@
 import type { Maquina } from "../maquina";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
 import { programa, reinicia } from "../servicios";
-import { bytesDe, resuelve, suelta, type Archivo } from "../vfs";
+import { bytesDe, ErrorFs, resuelve, suelta, type Archivo } from "../vfs";
 import { ruta } from "./archivos";
 
 /** Todos los procesos que se ven: los de los servicios activos y los sueltos. */
@@ -29,7 +29,9 @@ const inodo = (r: string): number => 130_000 + [...r].reduce((a, c) => (a * 31 +
 const lsof: Comando = (p) => {
   const args = p.args.flatMap((a) => (a === "+L1" ? ["-Z"] : [a])), { o, resto } = opciones("lsof", args, "ZnPp:");
   if (!o.has("Z") && !o.has("p") && !resto.length && p.pantalla) throw new NoSimulado("lsof sin más enseña miles de líneas, y este simulador solo conoce los archivos de los servicios. Prueba «lsof +L1» (archivos borrados que siguen abiertos) o «lsof ARCHIVO».");
-  const quiere = resto.map((x) => resuelve(p.m, p.usuario, ruta(p, x)).ruta);
+  const quiere: string[] = [];
+  for (const x of resto) try { quiere.push(resuelve(p.m, p.usuario, ruta(p, x)).ruta); } catch (e) { if (!(e instanceof ErrorFs)) throw e; p.err(`lsof: status error on ${x}: ${e.codigo === "EACCES" ? "Permission denied" : "No such file or directory"}`); }
+  if (resto.length && !quiere.length) return 1;
   // Sin ser root solo se ven los propios.
   const filas = abiertos(p.m).filter((f) => (p.usuario === "root" || f.usuario === p.usuario) && (!o.has("Z") || f.borrado) && (!o.has("p") || String(f.pid) === o.get("p")) && (!quiere.length || quiere.some((q) => !f.borrado && f.ruta === q)));
   if (!filas.length) return 1;

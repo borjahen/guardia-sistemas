@@ -238,6 +238,20 @@ test("con teclado: el foco sigue en las fichas, el resultado se anuncia y no dep
   await expect(page.locator("#anuncio")).toContainText(`Incorrecto. No era eso. Respuesta correcta${CORRECTA_RD1_01}`);
 });
 
+test("las tarjetas de Redes y Seguridad caben enteras", async ({ page }) => {
+  await page.goto("./");
+  for (const [z, n] of [["rd", 7], ["sec", 6]] as const) {
+    await page.locator(`#racks [data-z="${z}"]`).click();
+    for (let i = 1; i <= n; i++) {
+      await page.locator(`[data-l="${z}${i}"]`).click();
+      await expect(page.locator(".expl .siglas")).toBeVisible();
+      expect(await page.locator("#pBody").evaluate((b) => b.scrollWidth - b.clientWidth), `${z}${i}`).toBeLessThanOrEqual(1);
+      await page.locator("#pClose").click();
+    }
+    await page.locator("#zBack").click();
+  }
+});
+
 test("el foco no sale de los diálogos (X-39)", async ({ page }) => {
   await page.goto("./");
   await entraEnAveria(page, "error500");
