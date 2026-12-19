@@ -1,4 +1,4 @@
-import { ponRegistro, quitaRegistro, type Registro, type TipoDns } from "../terminal/dns";
+import { ponRegistro, quitaRegistro, type Registro, type TipoDns, valorDe } from "../terminal/dns";
 import type { Maquina } from "../terminal/maquina";
 import { horaReloj } from "../terminal/maquina";
 import { esc } from "../motor/util";
@@ -48,7 +48,7 @@ function formulario(r: Registro | null): string {
     <div class="dcampos">
       <label>Tipo<select name="tipo"${r ? " disabled" : ""}>${TIPOS.map((t) => `<option${t === tipo ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <label>Nombre<input name="nombre" value="${esc(r?.nombre ?? "")}" placeholder="@ o www" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
-      <label class="dvalor">Valor<input name="valor" value="${esc(r?.valor ?? "")}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+      <label class="dvalor">Valor<input name="valor" value="${esc(r ? valorDe(r) : "")}" autocapitalize="off" autocorrect="off" spellcheck="false" autocomplete="off"></label>
       <label>TTL<select name="ttl">${TTL.map(([n, t]) => `<option value="${n}"${n === (r?.ttl ?? 3600) ? " selected" : ""}>${t}</option>`).join("")}</select></label>
     </div>
     ${ips.length ? `<div class="expls"><small>IP que has visto en la terminal</small>${ips.map((ip) => `<button type="button" class="chipm" data-ip="${esc(ip)}">${esc(ip)}</button>`).join("")}</div>` : ""}
@@ -57,7 +57,7 @@ function formulario(r: Registro | null): string {
 }
 function fila(r: Registro): string {
   if (editando === r.id) return `<li class="dreg">${formulario(r)}</li>`;
-  return `<li class="dreg"><b class="dtipo">${r.tipo}</b><span class="dnom"><small>Nombre</small>${esc(r.nombre)}</span><span class="dval"><small>Valor</small>${r.prioridad === undefined ? "" : `${r.prioridad} `}${esc(r.valor)}</span><span class="dttl"><small>TTL</small>${cuanto(r.ttl)}</span>
+  return `<li class="dreg"><b class="dtipo">${r.tipo}</b><span class="dnom"><small>Nombre</small>${esc(r.nombre)}</span><span class="dval"><small>Valor</small>${esc(valorDe(r))}</span><span class="dttl"><small>TTL</small>${cuanto(r.ttl)}</span>
     <span class="dbots"><button class="btn" data-d="edita" data-id="${r.id}" aria-label="Editar el registro ${r.tipo} de ${esc(r.nombre)}">Editar</button><button class="btn" data-d="borra" data-id="${r.id}" aria-label="${seguro === r.id ? "Confirmar: borrar" : "Borrar"} el registro ${r.tipo} de ${esc(r.nombre)}">${seguro === r.id ? "¿Seguro? Borrar" : "Borrar"}</button></span></li>`;
 }
 function pinta(): void {

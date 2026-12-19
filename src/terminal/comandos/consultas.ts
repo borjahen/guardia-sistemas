@@ -1,14 +1,16 @@
 import { consulta, limpiaNombre, NOMBRES, RESOLUTOR, type Consulta } from "../dns";
 import { fechaDig } from "../maquina";
 import { NoSimulado, type Comando, type Proceso } from "../proceso";
+import { existe, lee } from "../vfs";
 
-/** Comandos que preguntan al DNS. Ninguno mira /etc/hosts: van directos al servidor de nombres. */
+/** Comandos que preguntan al DNS. Van directos al servidor de /etc/resolv.conf, sin mirar /etc/hosts. */
 const TIPOS = ["A", "AAAA", "CNAME", "MX", "NS", "TXT", "SOA", "ANY", "PTR", "SRV"], INCLUIDOS = ["A", "AAAA", "CNAME", "MX", "NS"];
 interface Servidor { nombre: string; ip: string; directo: boolean }
-function servidorDe(x: string | undefined): Servidor | null {
-  if (!x) return { nombre: RESOLUTOR, ip: RESOLUTOR, directo: false };
+function servidorDe(p: Proceso, pedido: string | undefined): Servidor | null {
+  const x = pedido ?? (existe(p.m, p.usuario, "/etc/resolv.conf") ? /^\s*nameserver\s+(\S+)/m.exec(lee(p.m, p.usuario, "/etc/resolv.conf"))?.[1] : undefined);
+  if (!x) throw new NoSimulado(`/etc/resolv.conf no dice a qué servidor DNS preguntar. El de este servidor es ${RESOLUTOR}.`);
   const n = limpiaNombre(x), ip = NOMBRES[n] ?? n;
-  if (ip === RESOLUTOR || n === "localhost") return { nombre: x, ip: RESOLUTOR, directo: false };
+  if (ip === RESOLUTOR) return { nombre: x, ip: RESOLUTOR, directo: false };
   if (/^ns\d/.test(Object.entries(NOMBRES).find(([, v]) => v === ip)?.[0] ?? "")) return { nombre: n, ip, directo: true };
   if (/^[\d.]+$/.test(n)) throw new NoSimulado(`Este simulador no incluye el servidor DNS ${x}. Están el que usa este servidor (${RESOLUTOR}) y los que mandan en el dominio: búscalos con el tipo NS.`);
   return null;
@@ -37,7 +39,7 @@ const dig: Comando = (p) => {
   }
   if (!nombre) throw new NoSimulado("dig sin nombre pregunta por los servidores raíz de Internet, que este simulador no incluye. Dile un dominio.");
   tipo ||= "A";
-  const s = servidorDe(servidor);
+  const s = servidorDe(p, servidor);
   if (!s) { p.err(`dig: couldn't get address for '${servidor}': not found`); return 10; }
   const c = pregunta(p, nombre, tipo, s), fila = (f: Consulta["filas"][number]): string => `${columna(`${f.nombre}.`)}${f.ttl}\tIN\t${f.tipo}\t${punto(f)}`;
   if (mas.has("+short")) { if (c.filas.length) p.sal(c.filas.map(punto).join("\n")); return 0; }
@@ -62,7 +64,7 @@ const host: Comando = (p) => {
   if (args.some((a) => a.startsWith("-"))) throw new NoSimulado("De host, este simulador incluye la opción -t TIPO.");
   const [nombre, servidor] = args;
   if (!nombre) throw new NoSimulado("host necesita un nombre: host panaderia-sol.es.");
-  const s = servidorDe(servidor), n = limpiaNombre(nombre);
+  const s = servidorDe(p, servidor), n = limpiaNombre(nombre);
   if (!s) { p.err(`host: couldn't get address for '${servidor}': not found`); return 1; }
   if (servidor) p.sal(`Using domain server:\nName: ${servidor}\nAddress: ${s.ip}#53\nAliases: \n`);
   const c = pregunta(p, n, tipo || "A", s);
@@ -82,7 +84,7 @@ const nslookup: Comando = (p) => {
   for (const a of p.args) { const t = a.match(/^-(?:type|q|query|querytype)=(\w+)$/i); if (t) tipo = t[1]!.toUpperCase(); else if (a.startsWith("-")) throw new NoSimulado("De nslookup, este simulador incluye la opción -type=TIPO."); else args.push(a); }
   const [nombre, servidor] = args;
   if (!nombre) throw new NoSimulado("nslookup sin nombre abre una consola propia, que este simulador no incluye. Dile un dominio.");
-  const s = servidorDe(servidor), n = limpiaNombre(nombre);
+  const s = servidorDe(p, servidor), n = limpiaNombre(nombre);
   if (!s) { p.err(`nslookup: couldn't get address for '${servidor}': not found`); return 1; }
   const c = pregunta(p, n, tipo, s);
   p.sal(`Server:\t\t${s.nombre}\nAddress:\t${s.ip}#53\n`);

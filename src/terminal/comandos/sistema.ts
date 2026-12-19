@@ -1,8 +1,8 @@
 import { FICHAS } from "../../contenido/fichas";
-import { EN_LINUX } from "../conocidos";
+import { EN_LINUX, UNIDADES_EN_LINUX } from "../conocidos";
 import { fechaDate, fechaJournal, fechaNginx, fechaSystemd, haceCuanto, horaReloj, IP_PRIVADA, IP_PUBLICA, nuevoPid, type Apunte, type Maquina } from "../maquina";
 import { analizaConfiguracion, ErrorNginx } from "../nginx";
-import { revisaPhp } from "../php";
+import { diceError, revisaPhp } from "../php";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
 import { activo, arranca, completo, ordenPrevia, para, programa, puertosAbiertos, recarga, unidadDe } from "../servicios";
 import { ErrorFs, lee, libre, real, resuelve, usado } from "../vfs";
@@ -42,12 +42,18 @@ function estado(p: Proceso, u: string, lineas: number): number {
 
 /** systemd añade .service si no se dice el tipo de unidad. */
 const conSufijo = (x: string): string => (/\.(service|socket|timer|target|mount|path|slice)$/.test(x) ? x : `${x}.service`);
+/** Un servicio de cualquier Ubuntu que aquí no está: se dice, en vez de responder que no existe. */
+function siExiste(m: Maquina, x: string): void {
+  const u = x.replace(/\.(service|socket|timer)$/, "");
+  if (!unidadDe(m, x) && UNIDADES_EN_LINUX.has(u)) throw new NoSimulado(`El servicio «${u}» existe en Linux, pero este simulador no lo incluye.`);
+}
 const CAMBIAN = new Set(["start", "stop", "restart", "reload", "enable", "disable", "try-restart", "reload-or-restart", "reset-failed", "daemon-reload"]);
 const systemctl: Comando = (p) => {
   const { o, resto } = opciones("systemctl", p.args, "ln:qa", { "--no-pager": "P", "--lines": "n", "--full": "l", "--quiet": "q", "--now": "N", "--failed": "F", "--type": "T:", "--all": "a", "--state": "S" });
   if (o.has("F")) return enumera(p, (s) => s.estado === "failed");
   if (o.has("S")) throw new NoSimulado("Este simulador no incluye --state de systemctl: usa systemctl --failed.");
   const [accion = "list-units", ...us] = resto, m = p.m;
+  us.forEach((x) => siExiste(m, x));
   if (accion === "list-units") return enumera(p, (s) => s.estado !== "inactive" || o.has("a"));
   if (["status", "is-active", "is-enabled", "is-failed", "cat", "show"].includes(accion)) {
     if (accion === "cat" || accion === "show") throw new NoSimulado(`«systemctl ${accion}» existe en Linux, pero este simulador no lo incluye. Prueba con systemctl status.`);
@@ -116,6 +122,7 @@ function enumera(p: Proceso, cual: (s: Maquina["servicios"][string]) => boolean)
 const service: Comando = (p) => {
   const [u, accion] = p.args;
   if (!u || !accion) { p.err("Usage: service < option > | --status-all | [ service_name [ command | --full-restart ] ]"); return 1; }
+  siExiste(p.m, u);
   if (!unidadDe(p.m, u)) { p.err(`${u}: unrecognized service`); return 1; }
   return systemctl({ ...p, args: [accion, u] }) ?? 0;
 };
@@ -136,6 +143,7 @@ const journalctl: Comando = (p) => {
   if (resto.length && !(o.has("b") && resto[0] === "0")) { p.err(`Failed to add match '${resto[0]}': Invalid argument`); return 1; }
   if (!puedeLeerJournal(p)) { p.err("No journal files were opened due to insufficient permissions."); return 1; }
   let j = [...p.m.journal];
+  if (o.has("u")) siExiste(p.m, o.get("u")!);
   if (o.has("u")) { const u = unidadDe(p.m, o.get("u")!); j = j.filter((a) => a.unidad === u); }
   if (o.has("b")) j = j.filter((a) => a.t >= p.m.arranque);
   for (const [k, cmp] of [["S", (a: Apunte, t: number) => a.t >= t], ["U", (a: Apunte, t: number) => a.t <= t]] as const) {
@@ -201,7 +209,8 @@ const php: Comando = (p) => {
     try { t = lee(p.m, p.usuario, ruta(p, x)); } catch (e) { if (!(e instanceof ErrorFs)) throw e; p.err(`Could not open input file: ${x}`); codigo = 1; continue; }
     const e = revisaPhp(t);
     if (!e) { p.sal(`No syntax errors detected in ${x}`); continue; }
-    p.err(`PHP Parse error:  ${e.mensaje} in ${x} on line ${e.linea}`);
+    const [clase, mensaje] = diceError(e, x);
+    p.err(`PHP ${clase}:  ${mensaje}`);
     p.sal(`Errors parsing ${x}`);
     codigo = 255;
   }

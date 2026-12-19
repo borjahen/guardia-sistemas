@@ -1,4 +1,4 @@
-import { dnsSano } from "../dns";
+import { dnsSano, RESOLUTOR } from "../dns";
 import type { Maquina, Servicio } from "../maquina";
 import { analizaConfiguracion } from "../nginx";
 import { abreLosSuyos, activo, ponSocketPhp, puertosAbiertos } from "../servicios";
@@ -204,6 +204,7 @@ const sistema = (webs: Web[]): Carpeta => dir({
   etc: dir({
     hostname: arch("srv01\n"),
     hosts: arch(`127.0.0.1 localhost\n127.0.1.1 srv01\n\n# Webs de clientes, para poder probarlas desde aquí\n${webs.map((w) => `127.0.0.1 ${w.dominio} www.${w.dominio}`).join("\n")}\n`),
+    "resolv.conf": arch(`# DNS del proveedor de este servidor\nnameserver ${RESOLUTOR}\n`),
     "os-release": arch('PRETTY_NAME="Ubuntu 24.04.4 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04.4 LTS (Noble Numbat)"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\n'),
     passwd: arch("root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\nmysql:x:110:113:MySQL Server,,,:/nonexistent:/bin/false\nadmin:x:1000:1000:Administrador:/home/admin:/bin/bash\n"),
     group: arch("root:x:0:\nadm:x:4:syslog,admin\nsudo:x:27:admin\nshadow:x:42:\nsystemd-journal:x:999:\nwww-data:x:33:\nmysql:x:113:\nadmin:x:1000:\nnogroup:x:65534:\n"),
@@ -315,6 +316,7 @@ function ponAlDia2(m: Maquina): void {
   for (const r of ["/", "/usr", "/usr/bin", "/usr/sbin", "/var", "/var/lib", "/var/log"]) {
     try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos = { ...b.hijos, ...a.hijos }; } catch { /* el jugador la había quitado */ }
   }
+  try { const a = en(m, "/etc"), b = en(sano, "/etc"); if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos["resolv.conf"] ??= b.hijos["resolv.conf"]!; } catch { /* ya no está */ }
   for (const r of ["/boot", "/tmp"]) try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") { if (b.peso) a.peso = b.peso; if (r === "/tmp" && a.modo === 0o777) a.modo = b.modo; } } catch { /* ya no está */ }
   Object.assign(m, { disco: sano.disco, dns: sano.dns, abiertos: [], borrados: [], sueltos: [] });
   for (const u of ["nginx", "php8.3-fpm", "mysql"]) if (activo(m, u)) abreLosSuyos(m, u);

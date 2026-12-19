@@ -27,8 +27,8 @@ export interface Dns {
 export const NOMBRES: Record<string, string> = { "ns1.dominios.example": "192.0.2.53", "ns2.dominios.example": "192.0.2.54", "mx.correo.example": "192.0.2.25" };
 /** El hosting de antes, que sigue encendido con la web vieja. */
 export const ANTIGUO = "198.51.100.24";
-/** systemd-resolved, el DNS local de Ubuntu. */
-export const RESOLUTOR = "127.0.0.53";
+/** El DNS del proveedor del servidor, el que sale en /etc/resolv.conf. No conoce el /etc/hosts de este equipo. */
+export const RESOLUTOR = "192.0.2.10";
 const TTL_NEGATIVO = 900;
 
 export function dnsSano(dominios: readonly string[]): Dns {
@@ -54,7 +54,7 @@ function autoridad(d: Dns, nombre: string, tipo: string): Conjunto | null {
   if (!zona) return null;
   const todos = d.zonas[zona]!.filter((r) => completo(zona, r.nombre) === nombre);
   if (nombre === zona && tipo === "NS") return { existe: true, filas: ["ns1", "ns2"].map((n) => ({ nombre, tipo, valor: `${n}.dominios.example`, ttl: 86400 })) };
-  return { existe: nombre === zona || todos.length > 0, filas: todos.filter((r) => r.tipo === tipo).map((r) => ({ nombre, tipo, ttl: r.ttl, valor: r.tipo === "CNAME" ? completo(zona, r.valor) : r.tipo === "MX" ? `${r.prioridad ?? 10} ${r.valor}` : r.valor })) };
+  return { existe: nombre === zona || todos.length > 0, filas: todos.filter((r) => r.tipo === tipo).map((r) => ({ nombre, tipo, ttl: r.ttl, valor: r.tipo === "CNAME" ? completo(zona, r.valor) : valorDe(r) })) };
 }
 
 export interface Consulta { estado: "NOERROR" | "NXDOMAIN"; filas: Fila[] }
@@ -84,22 +84,28 @@ export function consulta(m: Maquina, pide: string, tipo = "A", directo = false):
 export const direcciones = (m: Maquina, nombre: string, directo = false): string[] => (consulta(m, nombre, "A", directo)?.filas ?? []).filter((f) => f.tipo === "A").map((f) => f.valor);
 
 /* ---------- el panel del proveedor del dominio ---------- */
-export interface Datos { nombre: string; tipo: TipoDns; valor: string; ttl: number }
-const escrito = (r: Pick<Registro, "nombre" | "tipo" | "valor" | "ttl">): string => `${r.tipo} ${r.nombre} → ${r.valor} (TTL ${r.ttl})`;
+export interface Datos { nombre: string; tipo: TipoDns; valor: string; prioridad?: number; ttl: number }
+/** Un MX se escribe siempre con su prioridad delante, en el panel, en los avisos y en la lista de cambios. */
+export const valorDe = (r: Pick<Registro, "tipo" | "valor" | "prioridad">): string => (r.tipo === "MX" ? `${r.prioridad ?? 10} ${r.valor}` : r.valor);
+const escrito = (r: Pick<Registro, "nombre" | "tipo" | "valor" | "prioridad" | "ttl">): string => `${r.tipo} ${r.nombre} → ${valorDe(r)} (TTL ${r.ttl})`;
 
 /** Por qué el panel no admite un registro, o null si vale. */
 export function problema(d: Dns, zona: string, x: Datos, id?: number): string | null {
   const otros = d.zonas[zona]!.filter((r) => r.id !== id && r.nombre === x.nombre), ip = /^\d+(\.\d+){3}$/.test(x.valor);
   if (!/^(@|[a-z0-9]([a-z0-9-]*[a-z0-9])?)$/.test(x.nombre)) return "El nombre es @ para el propio dominio, o una palabra como www.";
   if (x.tipo === "A" && !(ip && x.valor.split(".").every((n) => Number(n) < 256 && String(Number(n)) === n))) return "Un registro A lleva una dirección IPv4: cuatro números de 0 a 255 separados por puntos.";
+  if (x.prioridad !== undefined && x.prioridad > 65535) return "La prioridad de un MX va de 0 a 65535.";
   if (x.tipo !== "A" && ip) return `Un registro ${x.tipo} lleva un nombre, no una IP.`;
-  if (x.tipo !== "A" && !(x.tipo === "CNAME" && x.valor === "@") && !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(x.valor)) return "Escribe un nombre completo, como servidor.dominio.es.";
+  if (x.tipo !== "A" && !(x.tipo === "CNAME" && x.valor === "@") && !/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(x.valor)) return `${x.tipo === "MX" ? "Escribe el nombre del servidor de correo, con su prioridad delante si quieres: 10 correo.dominio.es." : "Escribe un nombre completo, como servidor.dominio.es."}`;
   if (x.tipo === "CNAME" && x.nombre === "@") return "El propio dominio no puede ser un CNAME: ahí están también el correo y los servidores de nombres.";
   if (x.tipo === "CNAME" ? otros.length : otros.some((r) => r.tipo === "CNAME")) return `${x.nombre} ya tiene otro registro, y un CNAME no puede convivir con ninguno. Borra o edita el que hay.`;
   if (otros.some((r) => r.tipo === x.tipo && r.valor === x.valor)) return "Ese registro ya existe.";
   return null;
 }
-export const arregla = (x: Datos): Datos => ({ ...x, nombre: limpiaNombre(x.nombre.trim()) || "@", valor: limpiaNombre(x.valor.trim()) });
+export function arregla(x: Datos): Datos {
+  const mx = x.tipo === "MX" ? /^(\d+)\s+(.+)$/.exec(x.valor.trim()) : null;
+  return { ...x, nombre: limpiaNombre(x.nombre.trim()) || "@", valor: limpiaNombre((mx?.[2] ?? x.valor).trim()), ...(mx ? { prioridad: Number(mx[1]) } : {}) };
+}
 /** Guarda un registro nuevo o cambiado. Devuelve el problema, si lo hay. */
 export function ponRegistro(d: Dns, zona: string, datos: Datos, id?: number): string | null {
   const x = arregla(datos);
@@ -114,7 +120,8 @@ export function ponRegistro(d: Dns, zona: string, datos: Datos, id?: number): st
     Object.assign(ya, x);
     if (escrito(ya) !== antes) d.cambios.unshift(`Cambiado: ${antes}  ⇒  ${escrito(ya)}`);
   } else {
-    d.zonas[zona]!.push({ id: d.siguiente++, ...x, ...(x.tipo === "MX" ? { prioridad: 10 } : {}) });
+    if (x.tipo === "MX") x.prioridad ??= 10;
+    d.zonas[zona]!.push({ id: d.siguiente++, ...x });
     d.cambios.unshift(`Añadido: ${escrito(x)}`);
   }
   return null;

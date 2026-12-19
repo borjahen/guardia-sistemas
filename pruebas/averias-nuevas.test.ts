@@ -111,7 +111,7 @@ describe("el dominio no lleva a la web", () => {
   it("el MX se puede recuperar mirando la lista de cambios", () => {
     const t = abre();
     t.quita("MX"); t.edita("A", "@", NUEVA); t.espera();
-    expect(t.dns.cambios.join()).toContain("Borrado: MX @ → mx.correo.example");
+    expect(t.dns.cambios.join()).toContain("Borrado: MX @ → 10 mx.correo.example");
     t.pon("MX", "@", "mx.correo.example");
     expect(t.revisa()).toMatchObject(CIERRA);
   });
@@ -128,6 +128,8 @@ describe("el dominio no lleva a la web", () => {
 describe("disco lleno", () => {
   const R = "/var/www/estudiomarea.es", LOG = `${R}/wp-content/debug.log`, GAL = `${R}/wp-content/plugins/galeria-marea/galeria-marea.php`;
   const VACIA = `sudo truncate -s 0 ${LOG}`, CAUSA = `sudo sed -i "s/'WP_DEBUG', true/'WP_DEBUG', false/" ${R}/wp-config.php`;
+  /** Quitar la depuración cierra, pero el plugin sigue dando avisos en otro registro. */
+  const CON_NOTA = { bien: true, limpia: true, avisos: [expect.stringMatching(/siguen llegando a .*error\.log/)] };
   const uso = (t: ReturnType<typeof juega>): number => Number(/(\d+)% \/$/m.exec(t.sh("df -h /"))![1]);
   it("empieza como un WordPress sin espacio de verdad: la portada abre y lo que escribe falla", () => {
     const t = juega("disco");
@@ -158,7 +160,7 @@ describe("disco lleno", () => {
     [[`tail -n 20 ${LOG} > /run/lock-no 2>/dev/null; sudo rm ${LOG}`, "kill 18942", CAUSA]], [["pkill tail", `sudo rm ${LOG}`, CAUSA]], [[`sudo rm ${LOG}`, CAUSA, "sudo reboot"]],
     [["sudo find /var/www -name debug.log -delete", "sudo kill -9 18942", `sudo sed -i '/WP_DEBUG_LOG/d' ${R}/wp-config.php`]],
     [[VACIA, `sudo sed -i "s/'WP_DEBUG_LOG', true/'WP_DEBUG_LOG', false/" ${R}/wp-config.php`]], [[VACIA, `sudo sed -i "s/^define( 'WP_DEBUG/# &/" ${R}/wp-config.php`]],
-  ])("camino válido: %j", (ordenes) => { const t = juega("disco", ...ordenes); expect(t.revisa()).toMatchObject(CIERRA); expect(t.pasos().slice(2)).toEqual([true, true]); expect(uso(t)).toBeLessThan(30); });
+  ])("camino válido: %j", (ordenes) => { const t = juega("disco", ...ordenes); expect(t.revisa()).toMatchObject(CON_NOTA); expect(t.pasos().slice(2)).toEqual([true, true]); expect(uso(t)).toBeLessThan(30); });
   it("corregir el plugin también quita la causa, con una nota sobre la depuración", () => {
     const t = juega("disco", VACIA, `sudo sed -i "s/\\['orden'\\]/['orden'] ?? ''/" ${GAL}`), r = t.revisa();
     expect(r).toMatchObject({ bien: true, limpia: true });
@@ -190,7 +192,7 @@ describe("disco lleno", () => {
     t.sh("kill 18942");
     expect(uso(t)).toBeLessThan(30);
     expect(t.sh("ps aux")).not.toContain("tail -f");
-    expect(t.revisa()).toMatchObject(CIERRA);
+    expect(t.revisa()).toMatchObject(CON_NOTA);
   });
   it("con los registros de nginx pasa igual: hasta que los reabre, escribe en el borrado", () => {
     const t = juega("disco", VACIA, "sudo rm /var/log/nginx/access.log", "curl -I https://estudiomarea.es");
@@ -219,6 +221,7 @@ describe("las partidas de la versión publicada", () => {
     (v.hijos.lib as Carpeta).hijos = {}; delete (v.hijos.log as Carpeta).hijos.journal; delete (v.hijos.log as Carpeta).hijos.mysql;
     for (const p of ["dig", "lsof", "truncate"]) delete (u.hijos.bin as Carpeta).hijos[p];
     raiz.tmp!.modo = 0o777;
+    delete (raiz.etc as Carpeta).hijos["resolv.conf"];
     const n = ponAlDia(JSON.parse(JSON.stringify(m)) as Maquina), s = nuevaSesion(), sh = (l: string): string => ejecuta(n, s, l).trozos.map((x) => x.texto).join("");
     for (const l of { error500: ["sudo cp /var/backups/webs/panaderia-sol.es/2026-12-17/functions.php /var/www/panaderia-sol.es/wp-content/themes/sol/functions.php"], permisos: ["sudo chown -R www-data:www-data /var/www/estudiomarea.es/wp-content/uploads"], servicio: ["sudo cp /var/backups/webs/cafeteria-luz.es/2026-12-17/nginx.conf /etc/nginx/sites-available/cafeteria-luz.es", "sudo systemctl start nginx"] }[id]!) sh(l);
     expect(av(id).revisa(n)).toMatchObject({ bien: true, limpia: true });

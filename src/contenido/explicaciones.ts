@@ -270,7 +270,7 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     hace: "Con WP_DEBUG y WP_DEBUG_LOG en true, WordPress apunta todos los avisos de PHP en wp-content/debug.log. Se activa en wp-config.php.",
     trabajo: "Sirve para buscar un fallo, y seguramente ya lo has usado. El peligro es olvidarlo: el archivo crece con cada visita, nadie lo vacía y, si no se protege, cualquiera puede leerlo desde el navegador.",
     ejemplo: [["grep DEBUG wp-config.php", "define( 'WP_DEBUG', true );\ndefine( 'WP_DEBUG_LOG', true );\ndefine( 'WP_DEBUG_DISPLAY', false );"]],
-    mirar: "WP_DEBUG manda sobre los otros dos: con false, no se apunta nada. Si quitas solo WP_DEBUG_DISPLAY, los avisos salen en la propia página, a la vista de todos.",
+    mirar: "WP_DEBUG manda sobre los otros dos: con false, WordPress deja de escribir en debug.log. Los avisos no desaparecen: PHP se los pasa al servidor web, que los deja en /var/log/nginx/error.log. Lo que los quita es corregir el código. Si quitas solo WP_DEBUG_DISPLAY, los avisos salen en la propia página, a la vista de todos.",
   },
   lsof: {
     titulo: "lsof",

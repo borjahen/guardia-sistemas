@@ -62,7 +62,7 @@ export const dominio: Averia = {
       pistas: [
         "Cuando alguien escribe el dominio, su navegador pregunta primero al DNS en qué IP está. Haz tú la misma pregunta.",
         "El comando es dig, seguido del dominio. La respuesta está en ANSWER SECTION, en la última columna.",
-        "Con +short detrás del dominio, dig enseña solo la IP. Apúntala: la vas a comparar.",
+        "Con +short detrás del dominio, dig enseña solo la IP. Apúntala: la vas a comparar. Aquí dig pregunta al DNS del proveedor. En muchos Ubuntu pregunta a 127.0.0.53, que sí mira /etc/hosts y te diría lo que pone ahí; para evitarlo, pregunta al servidor del dominio: dig @ns1.dominios.example.",
       ],
     },
     {

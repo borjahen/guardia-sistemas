@@ -19,7 +19,7 @@ export const EN_LINUX = new Set((
   "mailq make man man-recode mandb manpath mapfile mariadb mawk mc mcookie md5sum md5sum.textutils mdadm mdig mesg mkdir mke2fs mkfifo mkfs mkfs.bfs mkfs.cramfs mkfs.ext2 mkfs.ext3 mkfs.ext4 " +
   "mkfs.minix mklost+found mknod mkswap mktemp modinfo modprobe more mount mountpoint mtr mutt mv mysql mysqladmin mysqld mysqldump namei nano nc ncdu netcat nethogs netplan netstat networkctl " +
   "newgrp newusers nft nginx-debug nice nisdomainname nl nmap nmcli node nohup nologin npm nproc nsenter nslookup nstat nsupdate numfmt nvm od openssl parted partx passwd paste patch pathchk " +
-  "peekfd perl perl5.38.2 pgrep php-fpm php8.3 phpdismod phpenmod pidof pidwait ping ping4 ping6 pinky pip pip3 pivot_root pkexec pkill pmap podman popd postfix poweroff pr printenv printf " +
+  "peekfd perl perl5.38.2 pgrep php-fpm php-fpm8.3 php8.3 phpdismod phpenmod pidof pidwait ping ping4 ping6 pinky pip pip3 pivot_root pkexec pkill pmap podman popd postfix poweroff pr printenv printf " +
   "prlimit prtstat ps pslog pstree pstree.x11 ptx pushd pv pvs pwck pwconv pwd pwdx pwunconv py3clean py3compile py3versions python python3 rar rdma read readarray readlink readonly readprofile " +
   "realpath reboot red redis-cli remove-shell rename.ul renice reset resize2fs resizepart resolvectl return rev rg rgrep rm rmdir rmmod rmt-tar rnano route routel rpm rrsync rsync rsync-ssl " +
   "rtacct rtcwake rtmon rtstat run-parts runcon runuser savelog scp screen script sdiff sed select sendmail seq set setarch setfacl setpriv setsid setterm sftp sg sh sha1sum sha224sum sha256sum " +
@@ -34,3 +34,6 @@ export const EN_LINUX = new Set((
   "which.debianutils while whiptail who whoami wipefs wp write x86_64 xargs xxd xz xzcat xzcmp xzdiff xzegrep xzfgrep xzgrep xzless xzmore yes ypdomainname yum zcat zcmp zdiff zegrep zfgrep " +
   "zforce zgrep zip zless zmore znew zramctl zsh "
 ).trim().split(" "));
+
+/** Servicios que trae cualquier Ubuntu 24.04 y que este simulador no incluye. */
+export const UNIDADES_EN_LINUX = new Set("systemd-resolved systemd-networkd systemd-timesyncd systemd-journald systemd-logind systemd-udevd dbus rsyslog ufw apparmor snapd unattended-upgrades polkit multipathd networkd-dispatcher atd logrotate certbot apt-daily".split(" "));

@@ -201,7 +201,7 @@ describe("en todas las averías", () => {
       const t = monta(x.id);
       for (const s of x.solucion) if (s.panel) ponRegistro(t.m.dns!, x.panel!, { tipo: "A", nombre: "@", valor: "203.0.113.20", ttl: 3600 }, t.m.dns!.zonas[x.panel!]!.find((r) => r.tipo === "A")!.id); else if (s.orden.includes("nano")) edita(t, s.orden, arreglos[x.id]![1]); else expect(t.sim(s.orden), s.orden).toBe(false);
       if (x.panel) t.m.ahora += 3600e3;
-      expect(x.revisa(t.m), x.id).toMatchObject({ ...BIEN, avisos: [] });
+      expect(x.revisa(t.m), x.id).toMatchObject({ ...BIEN, avisos: x.id === "disco" ? [expect.stringContaining("error.log")] : [] });
       expect(t.pasos(), x.id).toEqual(x.pasos.map(() => true));
     }
   });

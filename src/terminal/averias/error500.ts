@@ -31,6 +31,9 @@ function prepara(): Maquina {
 /** Sobre una copia, para no llenar el registro con visitas que nadie ha hecho. */
 const abre = (m: Maquina): boolean => { const v = visita(structuredClone(m), WEB); return v.codigo === 200 && !v.codigoALaVista; };
 
+/** Si el jugador ha cambiado las plantillas, el aviso puede estar ahí. */
+const plantillasIguales = (m: Maquina): boolean => { const sano = servidorSano(); return ["header.php", "index.php", "footer.php"].every((x) => { const r = `${RAIZ}/wp-content/themes/sol/${x}`; try { return archivoEn(m, r).texto === archivoEn(sano, r).texto; } catch { return false; } }); };
+
 export const error500: Averia = {
   id: "error500",
   nombre: "Error 500",
@@ -43,11 +46,12 @@ export const error500: Averia = {
     // La visita del cliente sí queda en el registro de la partida.
     const v = visita(m, WEB), { fallo, avisos } = acepta(m, WEBS.sol);
     if (fallo) return { bien: false, limpia: false, resultado: fallo.resultado, avisos: [fallo.aviso] };
-    if (v.codigoALaVista) avisos.unshift("En lo alto de la página sale código PHP como si fuera texto: PHP no está leyendo functions.php como código. Compara el principio del archivo con el de otro tema o con la copia de ayer.");
+    if (v.codigoALaVista === "html") avisos.unshift("En lo alto, antes de que empiece la página, sale HTML que en functions.php está fuera de una función. Ese archivo se carga antes de pintar nada: mételo dentro de la función que se engancha con add_action.");
+    if (v.codigoALaVista === "php") avisos.unshift("En lo alto de la página sale código PHP como si fuera texto: PHP no está leyendo functions.php como código. Compara el principio del archivo con el de otro tema o con la copia de ayer.");
     if (!v.conEstilos) avisos.push("La web abre, pero ha perdido su diseño: en functions.php ya no se ejecuta lo que carga los estilos. Recupera lo que funcionaba y quita solo el error.");
     const limpia = !avisos.length;
-    if (limpia && !v.aviso) avisos.push("El aviso de Navidad ya no sale. Es una solución válida para recuperar la web cuanto antes, pero díselo al cliente.");
-    return { bien: true, limpia, resultado: v.codigoALaVista ? "La web abre, pero en lo alto enseña código en vez de ejecutarlo." : v.aviso ? `La web abre y enseña el aviso: «${v.aviso}»` : "La web abre.", avisos };
+    if (limpia && !v.aviso && !v.pintores && plantillasIguales(m)) avisos.push("El aviso de Navidad ya no sale. Es una solución válida para recuperar la web cuanto antes, pero díselo al cliente.");
+    return { bien: true, limpia, resultado: v.codigoALaVista ? `La web abre, pero ${v.codigoALaVista === "php" ? "en lo alto enseña código en vez de ejecutarlo" : "hay algo que sale por encima de la página, fuera de su sitio"}.` : v.aviso ? `La web abre y enseña el aviso: «${v.aviso}»` : "La web abre.", avisos };
   },
   pasos: [
     {

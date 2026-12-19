@@ -54,7 +54,9 @@ const SIN_RUTAS = new Set(["systemctl", "journalctl", "service", "id", "groups",
  * Qué puede venir ahora: comandos al principio y, después, opciones, rutas de la avería y lo que hay en la carpeta.
  * Permite resolver una avería desde el móvil casi sin teclear.
  */
-export function sugerencias(m: Maquina, s: Sesion, linea: string, comandos: readonly string[], propias: readonly string[]): Sugerencia[] {
+export function sugerencias(m: Maquina, s: Sesion, linea: string, pedidos: readonly string[], propias: readonly string[]): Sugerencia[] {
+  // Una avería pide también ideas («op:ttl»), que se abren desde la guía pero no se escriben.
+  const comandos = pedidos.filter((c) => c in COMANDOS);
   const palabra = /(?:\\.|[^\s|;&<>])*$/.exec(linea)![0], antes = linea.slice(0, linea.length - palabra.length);
   const orden = antes.split(/[|;]|&&/).at(-1)!.trim().split(/\s+/).filter(Boolean);
   const conSudo = orden[0] === "sudo";

@@ -127,7 +127,10 @@ export function anota(m: Maquina, ruta: string, linea: string, quien = "nginx", 
   if (borrado) { anexa(m, usuario, borrado.nodo, linea, m.ahora); return; }
   try {
     const n = resuelve(m, "root", m.abiertos?.find(suyo)?.ruta ?? ruta).nodo;
-    if (n.tipo === "archivo") anexa(m, usuario, n, linea, m.ahora);
+    if (n.tipo !== "archivo") return;
+    anexa(m, usuario, n, linea, m.ahora);
+    // De un registro muy largo solo se guarda el final, para que la partida quepa en el navegador.
+    if (n.texto.length > 400_000) { const corte = n.texto.indexOf("\n", n.texto.length - 200_000) + 1; n.oculto = (n.oculto ?? 0) + new TextEncoder().encode(n.texto.slice(0, corte)).length; n.texto = n.texto.slice(corte); }
   } catch { /* el registro ya no está */ }
 }
 

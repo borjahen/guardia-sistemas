@@ -1,6 +1,7 @@
 import { anota, anyoMes, fechaAcceso, fechaHttp, fechaNginx, fechaPhp, type Maquina } from "./maquina";
 import { sitioPara, ubicacionPara, type Sitio } from "./nginx";
-import { existeFuncion, partesPhp, revisaPhp, sinDefinir } from "./php";
+import { activoPhp, diceError, revisaPhp } from "./php";
+import { analiza, type Analisis, type AvisoPhp } from "./php-ejecucion";
 import { activo, phpEscucha } from "./servicios";
 import { anexa, bytesDe, creaCarpeta, ErrorFs, escribe, existe, lee, libre, lista, normaliza, resuelve, type Nodo } from "./vfs";
 
@@ -39,7 +40,9 @@ const deNginx = (m: Maquina, codigo: number, cuerpo = paginaNginx(codigo), tipo 
 
 function errorNginx(m: Maquina, s: Sitio, p: Peticion, texto: string, subida = "", grado = "error"): void {
   const pid = m.servicios.nginx!.procesos[1]?.pid ?? m.servicios.nginx!.pid;
-  anota(m, "/var/log/nginx/error.log", `${fechaNginx(m.ahora)} [${grado}] ${pid}#${pid}: *${m.peticiones} ${texto}, client: ${p.cliente ?? "127.0.0.1"}, server: ${s.nombres[0] ?? ""}, request: "${p.metodo} ${p.ruta} HTTP/1.1"${subida ? `, upstream: "${subida}"` : ""}, host: "${p.nombre}"\n`);
+  const linea = `${fechaNginx(m.ahora)} [${grado}] ${pid}#${pid}: *${m.peticiones} ${texto}, client: ${p.cliente ?? "127.0.0.1"}, server: ${s.nombres[0] ?? ""}, request: "${p.metodo} ${p.ruta} HTTP/1.1"${subida ? `, upstream: "${subida}"` : ""}, host: "${p.nombre}"`;
+  // nginx no escribe más de 2048 bytes por línea.
+  anota(m, "/var/log/nginx/error.log", `${linea.slice(0, 2047)}\n`);
 }
 
 const TIPOS: Record<string, string> = { css: "text/css", js: "application/javascript", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", svg: "image/svg+xml", ico: "image/x-icon", html: "text/html", txt: "text/plain" };
@@ -117,17 +120,19 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
     return dePhp(m, permiso ? 403 : 404, permiso ? "Access denied.\n" : "File not found.\n");
   }
   const raizWp = raizWordPress(m, guion), log = raizWp ? depuracion(m, raizWp) : null;
-  const roto = primerFallo(m, guion, codigo) ?? ganchoRoto(m, guion) ?? funcionRota(m, guion);
+  const mal = primerFallo(m, guion, codigo), hace = !mal && raizWp && existe(m, "www-data", `${raizWp}/wp-config.php`) ? ejecucion(m, raizWp, guion) : null, roto = mal ?? hace?.fallo;
   if (roto) {
     // Con la depuración activada, WordPress se lleva los errores a su propio archivo. La sintaxis de wp-config.php falla antes.
-    if (log?.archivo) apuntaDepuracion(m, log.archivo, [`PHP ${roto.clase}:  ${roto.mensaje}`], 1); else queja(`PHP message: PHP ${roto.clase}:  ${roto.mensaje}`);
+    if (log?.archivo) apuntaDepuracion(m, log.archivo, [`PHP ${roto.clase}:  ${roto.mensaje}`]); else queja(`PHP message: PHP ${roto.clase}:  ${roto.mensaje}`);
     return dePhp(m, 500, avisoWp("<p>Ha habido un error crítico en esta web.</p>"), NO_CACHE);
   }
   const raiz = raizWp;
   if (!raiz) return dePhp(m, 200, "");
-  if (log?.archivo && log.avisos.length) apuntaDepuracion(m, log.archivo, log.avisos.map((a) => `PHP Warning:  ${a.mensaje} in ${a.ruta} on line ${a.linea}`), log.veces);
+  // Sin un registro propio de WordPress, los avisos van por el mismo camino que los errores: PHP se los pasa a nginx.
+  const avisos = hace ? lineasDe(hace.avisos) : [];
+  if (avisos.length) { if (log?.archivo) apuntaDepuracion(m, log.archivo, avisos); else quejas(m, s, p, arriba, avisos); }
   if (!existe(m, "www-data", `${raiz}/wp-config.php`)) return dePhp(m, 302, "", [["Location", `https://${p.nombre}/wp-admin/setup-config.php`]]);
-  if (!activo(m, "mysql") || !existe(m, "root", `/var/lib/mysql/${constante(partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo, "DB_NAME") ?? ""}`)) return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
+  if (!activo(m, "mysql") || !existe(m, "root", `/var/lib/mysql/${constante(activoPhp(leeO(m, `${raiz}/wp-config.php`)), "DB_NAME") ?? ""}`)) return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
   // MySQL no da error cuando no puede escribir: se queda esperando a que alguien libere espacio, y nginx se cansa antes.
   if (p.metodo === "POST" && libre(m, "mysql") < 4) {
     errorNginx(m, s, p, "upstream timed out (110: Connection timed out) while reading response header from upstream", arriba.slice(0, -1));
@@ -135,8 +140,8 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
   }
   if (p.metodo === "POST") return dePhp(m, 200, "", NO_CACHE);
   if (/\/wp-(admin|login)/.test(guion)) return guion.endsWith("wp-login.php") ? dePhp(m, 200, "<title>Acceder</title>\n", NO_CACHE) : dePhp(m, 302, "", [...NO_CACHE, ["Location", `https://${p.nombre}/wp-login.php`]]);
-  const aLaVista = log?.enPantalla ? log.avisos.map((a) => `<br />\n<b>Warning</b>:  ${a.mensaje} in <b>${a.ruta}</b> on line <b>${a.linea}</b><br />\n`).join("") : "";
-  return dePhp(m, 200, aLaVista + portada(m, raiz, p.nombre), [["Link", `<https://${p.nombre}/wp-json/>; rel="https://api.w.org/"`]]);
+  const aLaVista = log?.enPantalla && hace ? hace.avisos.map((a) => `<br />\n<b>Warning</b>:  ${a.mensaje} in <b>${a.ruta}</b> on line <b>${a.linea}</b><br />\n`).join("") : "";
+  return dePhp(m, 200, aLaVista + (hace ? portada(m, raiz, p.nombre, hace) : ""), [["Link", `<https://${p.nombre}/wp-json/>; rel="https://api.w.org/"`]]);
 }
 
 /** Valor de una constante de wp-config.php, o null si no está. Manda la primera, como en PHP. */
@@ -145,40 +150,39 @@ function constante(config: string, nombre: string): string | null {
   return v === undefined ? null : v.replace(/^(['"])(.*)\1$/, "$2");
 }
 const VERDAD = (v: string | null): boolean => v !== null && !/^(false|0|null|)$/i.test(v);
-interface AvisoPhp { mensaje: string; ruta: string; linea: number }
-export interface Depuracion { /** Archivo en el que WordPress apunta los avisos, o null si no los apunta. */ archivo: string | null; enPantalla: boolean; avisos: AvisoPhp[]; /** Cuántas veces sale cada aviso en una visita. */ veces: number }
-/** Qué hace WordPress con los avisos de PHP, según su wp-config.php, y qué avisos da su código. Como wp_debug_mode(). */
+export interface Depuracion { /** Archivo en el que WordPress apunta los avisos, o null si no tiene uno propio. */ archivo: string | null; enPantalla: boolean }
+/** Qué hace WordPress con los avisos de PHP, según su wp-config.php. Como wp_debug_mode(). */
 export function depuracion(m: Maquina, raiz: string): Depuracion {
-  const config = partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo, si = VERDAD(constante(config, "WP_DEBUG")), log = constante(config, "WP_DEBUG_LOG"), ve = constante(config, "WP_DEBUG_DISPLAY");
-  const avisos: AvisoPhp[] = [];
-  let veces = 1;
-  if (si) for (const ruta of [...rutasPlugins(m, raiz), `${rutaTema(m, raiz)}/functions.php`]) {
-    const codigo = leeO(m, ruta);
-    if (/\bwhile\b|\bfor\s*\(/.test(codigo)) veces = Math.max(veces, Number(/<\s*(\d+)\s*;/.exec(codigo)?.[1] ?? 1));
-    codigo.split("\n").forEach((l, i) => {
-      for (const [, clave] of l.replace(/(\/\/|#).*$/, "").matchAll(/\$_(?:GET|POST|REQUEST|COOKIE)\[\s*['"](\w+)['"]\s*\](?!\s*\?\?)/g))
-        if (!new RegExp(`(isset|empty|array_key_exists)\\s*\\([^;]*['"]${clave}['"]`).test(codigo)) avisos.push({ mensaje: `Undefined array key "${clave}"`, ruta, linea: i + 1 });
-    });
-  }
-  return { archivo: si && VERDAD(log) ? (/^(true|1)$/i.test(log!) ? `${raiz}/wp-content/debug.log` : log!) : null, enPantalla: si && (ve === null || VERDAD(ve)), avisos, veces };
+  const config = activoPhp(leeO(m, `${raiz}/wp-config.php`)), si = VERDAD(constante(config, "WP_DEBUG")), log = constante(config, "WP_DEBUG_LOG"), ve = constante(config, "WP_DEBUG_DISPLAY");
+  return { archivo: si && VERDAD(log) ? (/^(true|1)$/i.test(log!) ? `${raiz}/wp-content/debug.log` : log!) : null, enPantalla: si && (ve === null || VERDAD(ve)) };
+}
+/** Avisos de PHP que da el código de la web en cada visita. */
+export const avisosPhp = (m: Maquina, raiz: string): AvisoPhp[] => ejecucion(m, raiz, `${raiz}/index.php`).avisos;
+const lineasDe = (avisos: AvisoPhp[]): string[] => avisos.flatMap((a) => Array.from({ length: a.veces }, () => `PHP Warning:  ${a.mensaje} in ${a.ruta} on line ${a.linea}`));
+/**
+ * Varios avisos de una misma visita en el registro de nginx. Junta en una línea los que lee de una vez, y corta cada
+ * línea a los 2048 bytes; los últimos llegan sueltos. Es lo que hace nginx 1.24 con el PHP-FPM 8.3 de Ubuntu.
+ */
+function quejas(m: Maquina, s: Sitio, p: Peticion, arriba: string, lineas: string[]): void {
+  const sobran = Math.max(0, lineas.length - 10), tandas: string[][] = [];
+  for (let i = 0; i < sobran; i += 29) tandas.push(lineas.slice(i, Math.min(sobran, i + 29)));
+  tandas.push(...lineas.slice(sobran).map((l) => [l]));
+  tandas.forEach((t, i) => errorNginx(m, s, p, `FastCGI sent in stderr: "${i ? "; " : ""}${t.map((l) => `PHP message: ${l}`).join("; ")}" while reading ${i ? "upstream" : "response header from upstream"}`, arriba));
 }
 const GUARDA = 40;
 /** Añade líneas al registro de depuración. PHP lo abre y lo cierra cada vez, y lo crea si no está. Solo se conserva el final. */
-function apuntaDepuracion(m: Maquina, archivo: string, lineas: string[], veces: number): void {
+function apuntaDepuracion(m: Maquina, archivo: string, lineas: string[]): void {
   const hora = fechaPhp(m.ahora), bloque = lineas.map((l) => `[${hora}] ${l}\n`).join("");
   try {
     if (!existe(m, "www-data", archivo)) escribe(m, "www-data", archivo, "", m.ahora);
     const n = resuelve(m, "www-data", archivo).nodo;
-    if (n.tipo !== "archivo" || !anexa(m, "www-data", n, bloque.repeat(veces), m.ahora)) return;
+    if (n.tipo !== "archivo" || !anexa(m, "www-data", n, bloque, m.ahora)) return;
     const todas = n.texto.split("\n"), sobran = todas.slice(0, -GUARDA - 1).join("\n");
     if (sobran) { n.oculto = (n.oculto ?? 0) + sobran.length + 1; n.texto = n.texto.slice(sobran.length + 1); }
   } catch { /* sin permiso o sin sitio: la línea se pierde */ }
 }
-/** Bytes que una visita añade al registro de depuración. 0 si no apunta nada. */
-export function crecePorVisita(m: Maquina, raiz: string): number {
-  const d = depuracion(m, raiz);
-  return d.archivo ? d.avisos.reduce((t, a) => t + 60 + a.mensaje.length + a.ruta.length, 0) * d.veces : 0;
-}
+/** Bytes que una visita añade al registro de depuración de WordPress. 0 si no apunta nada en él. */
+export const crecePorVisita = (m: Maquina, raiz: string): number => (depuracion(m, raiz).archivo ? lineasDe(avisosPhp(m, raiz)).reduce((t, l) => t + 28 + l.length, 0) : 0);
 
 const raizWordPress = (m: Maquina, guion: string): string | null => {
   for (let r = guion.slice(0, guion.lastIndexOf("/")); r.length > 1; r = r.slice(0, r.lastIndexOf("/"))) if (existe(m, "root", `${r}/wp-load.php`)) return r;
@@ -201,61 +205,52 @@ function primerFallo(m: Maquina, guion: string, codigo: string): { clase: string
   for (const [f, c] of cadena) {
     if (c === null) return { clase: "Fatal error", mensaje: `Uncaught Error: Failed opening required '${f}' (include_path='.:/usr/share/php')` };
     const e = revisaPhp(c);
-    if (e) return { clase: "Parse error", mensaje: `${e.mensaje} in ${f} on line ${e.linea}` };
+    if (e) { const [clase, mensaje] = diceError(e, f); return { clase, mensaje }; }
   }
   return null;
 }
 
 /** Ganchos que WordPress ejecuta en cualquier petición y los que solo tocan al pintar la portada. */
 const SIEMPRE = ["plugins_loaded", "after_setup_theme", "init", "wp_loaded"], EN_PORTADA = ["template_redirect", "wp_enqueue_scripts", "wp_head", "wp_body_open", "wp_footer"];
-/** Un add_action que apunta a una función que no existe: PHP lo acepta al leerlo, pero se para cuando WordPress lo ejecuta. */
-function ganchoRoto(m: Maquina, guion: string): { clase: string; mensaje: string } | null {
-  const raiz = raizWordPress(m, guion);
-  if (!raiz || !existe(m, "www-data", `${raiz}/wp-config.php`)) return null;
-  const tema = partesPhp(leeO(m, `${rutaTema(m, raiz)}/functions.php`)).activo;
-  const plugins = rutasPlugins(m, raiz).map((f) => partesPhp(leeO(m, f)).activo).join("\n");
-  const codigo = `${plugins}\n${partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo}\n${tema}`;
-  const hay = new Set([...codigo.matchAll(/\bfunction\s+&?\s*(\w+)\s*\(/gi)].map((x) => x[1]!.toLowerCase()));
-  const tocan = /\/wp-(admin|login)/.test(guion) ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA];
-  for (const [, , gancho, , funcion] of codigo.matchAll(/\badd_(?:action|filter)\s*\(\s*(['"])(\w+)\1\s*,\s*(['"])(\w+)\3/g)) {
-    if (!tocan.includes(gancho!) || hay.has(funcion!.toLowerCase()) || existeFuncion(funcion!)) continue;
-    return { clase: "Fatal error", mensaje: `Uncaught TypeError: call_user_func_array(): Argument #1 ($callback) must be a valid callback, function "${funcion}" not found or invalid function name in ${raiz}/wp-includes/class-wp-hook.php:324` };
-  }
-  return null;
+/** Lo que hacen los plugins y el tema en una visita. */
+function ejecucion(m: Maquina, raiz: string, guion: string): Analisis {
+  const tema = rutaTema(m, raiz), esAdmin = /\/wp-(admin|login)/.test(guion);
+  return analiza({
+    archivos: [`${raiz}/wp-config.php`, ...rutasPlugins(m, raiz), `${tema}/functions.php`].filter((f) => existe(m, "www-data", f)),
+    ganchos: esAdmin ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA], raiz, tema, esAdmin: /\/wp-admin/.test(guion),
+    lee: (r) => { try { return lee(m, "www-data", r); } catch { return null; } },
+  });
 }
 
-/** Una función que no existe, como esc_htm(): PHP no lo nota al leer el archivo, solo cuando llega a esa línea. */
-function funcionRota(m: Maquina, guion: string): { clase: string; mensaje: string } | null {
-  const raiz = raizWordPress(m, guion);
-  if (!raiz || !existe(m, "www-data", `${raiz}/wp-config.php`)) return null;
-  const e = sinDefinir([...rutasPlugins(m, raiz), `${rutaTema(m, raiz)}/functions.php`].map((f) => [f, leeO(m, f)]), /\/wp-(admin|login)/.test(guion) ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA]);
-  return e && { clase: "Fatal error", mensaje: `Uncaught Error: Call to undefined function ${e.nombre}() in ${e.ruta}:${e.linea}` };
-}
-
+const HUECO = "<!-- Simulador: aquí va lo que pinta tu función, que este simulador no sabe calcular. -->";
 /** Portada tal como la montaría el tema. Si el tema no está, WordPress responde 200 con la página vacía. */
-function portada(m: Maquina, raiz: string, nombre: string): string {
+function portada(m: Maquina, raiz: string, nombre: string, hace: Analisis): string {
   const tema = rutaTema(m, raiz);
   if (!existe(m, "www-data", `${tema}/index.php`)) return "";
-  const { activo: f, suelto } = partesPhp(leeO(m, `${tema}/functions.php`));
-  const engancha = (gancho: string): boolean => new RegExp(`add_action\\s*\\(\\s*['"]${gancho}['"]`).test(f);
+  const estilos = /add_action\s*\(\s*['"]wp_enqueue_scripts['"]/.test(hace.cargados.map(activoPhp).join("\n"));
   const titulo = /Description:\s*(.+)/.exec(leeO(m, `${tema}/style.css`))?.[1] ?? nombre;
-  const aviso = engancha("wp_body_open") ? /class="aviso">/.exec(f) && /\$texto\s*=\s*(['"])(.*?)\1/.exec(f)?.[2] : null;
-  return (suelto.trim() ? `${suelto.trim()}\n` : "") + [
+  const pinta = (gancho: string): string[] => { const p = hace.pinta[gancho]; return p ? [p.html.trim(), p.dudoso ? HUECO : ""].filter(Boolean) : []; };
+  return (hace.suelto.trim() ? `${hace.suelto.trim()}\n` : "") + [
     "<!DOCTYPE html>", '<html lang="es">', "<head>", '<meta charset="UTF-8">', `<title>${titulo}</title>`,
-    ...(engancha("wp_enqueue_scripts") ? [`<link rel="stylesheet" id="tema-css" href="https://${nombre}${tema.slice(raiz.length)}/style.css" media="all">`] : []),
-    "</head>", "<body>", ...(aviso ? [`<p class="aviso">${aviso}</p>`] : []), `<h1>${titulo}</h1>`, "</body>", "</html>", "",
+    ...(estilos ? [`<link rel="stylesheet" id="tema-css" href="https://${nombre}${tema.slice(raiz.length)}/style.css" media="all">`] : []),
+    ...pinta("wp_head"), "</head>", "<body>", ...pinta("wp_body_open"), `<h1>${titulo}</h1>`, ...pinta("wp_footer"), "</body>", "</html>", "",
   ].join("\n");
 }
 
 /* ---------- lo que ve el cliente ---------- */
-export interface Visita { /** Los visitantes ven avisos de PHP en la página. */ avisosALaVista: boolean; codigo: number | null; titulo: string; conEstilos: boolean; aviso: string; sinBaseDeDatos: boolean; /** Enseña código PHP como si fuera texto. */ codigoALaVista: boolean }
+export interface Visita { /** Los visitantes ven avisos de PHP en la página. */ avisosALaVista: boolean; codigo: number | null; titulo: string; conEstilos: boolean; aviso: string; sinBaseDeDatos: boolean; /** Sale algo por encima de la página: código PHP como texto, o HTML escrito fuera de toda función. */ codigoALaVista: false | "php" | "html"; /** Puede haber una función enganchada que pinte algo más. */ pintores: boolean }
+/** Texto de un trozo de HTML, como lo leería una persona. */
+const legible = (html: string): string => html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, "").replace(/<[^>]*>/g, " ").replace(/&#0?39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
 /** Visita la portada como un cliente con su navegador. */
 export function visita(m: Maquina, nombre: string): Visita {
   const r = pide(m, { nombre, puerto: 443, ruta: "/", metodo: "GET", cliente: CLIENTE, agente: "Mozilla/5.0" });
   const saca = (re: RegExp): string => re.exec(r?.cuerpo ?? "")?.[1] ?? "";
   // Si el tema sale como texto, lo que parezca un aviso es su código fuente.
-  const codigoALaVista = r?.codigo === 200 && /^\s*(?!<!DOCTYPE|<br \/>\n<b>Warning)\S/.test(r.cuerpo);
-  return { avisosALaVista: r?.codigo === 200 && r.cuerpo.startsWith("<br />\n<b>Warning"), codigo: r?.codigo ?? null, titulo: r?.codigo === 200 ? saca(/<h1>(.*?)<\/h1>/) : "", conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: codigoALaVista ? "" : saca(/class="aviso">(.*?)</), sinBaseDeDatos: /conexión con la base de datos/.test(r?.cuerpo ?? ""), codigoALaVista };
+  const cuerpo = r?.codigo === 200 ? r.cuerpo : "", encima = /^\s*(?!<!DOCTYPE|<br \/>\n<b>Warning)\S/.test(cuerpo) ? cuerpo.split("<!DOCTYPE")[0]! : "";
+  const codigoALaVista = encima ? (/<\?php|\bfunction\s+\w+\s*\(|\badd_action\s*\(|\$\w+\s*=/.test(encima) ? "php" : "html") : false;
+  const antes = /<body>\n([\s\S]*?)<h1>/.exec(cuerpo)?.[1] ?? "";
+  const sitio = cuerpo ? sitioPara(m, nombre, 443) : undefined, raiz = sitio ? raizWordPress(m, `${sitio.raiz}/index.php`) : null;
+  return { avisosALaVista: r?.codigo === 200 && r.cuerpo.startsWith("<br />\n<b>Warning"), codigo: r?.codigo ?? null, titulo: r?.codigo === 200 ? saca(/<h1>(.*?)<\/h1>/) : "", conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: codigoALaVista || antes.includes(HUECO) ? "" : legible(antes), sinBaseDeDatos: /conexión con la base de datos/.test(r?.cuerpo ?? ""), codigoALaVista, pintores: !!raiz && ejecucion(m, raiz, `${raiz}/index.php`).pintores };
 }
 
 const PESO_FOTO = 180;

@@ -9,7 +9,9 @@ function texto(p: Proceso, x: string, final = false): string {
   if (n.binario) throw new NoSimulado(`«${x}» es un archivo binario (${n.binario.clase.split(",")[0]}): en una terminal real verías caracteres sin sentido. Compruébalo con file.`);
   return n.texto;
 }
-const enorme = (x: string, n: Archivo): string => `«${x}» ocupa ${legible(bytesDe(n))}: recorrerlo entero tardaría muchos minutos y aquí no se incluye. Para ver qué se está escribiendo, mira solo el final con tail.`;
+const enorme = (x: string, n: Archivo): string => bytesDe(n) < 100 * 1024 ** 2
+  ? `De «${x}», que ocupa ${legible(bytesDe(n))}, este simulador solo guarda el final. Míralo con tail.`
+  : `«${x}» ocupa ${legible(bytesDe(n))}: recorrerlo entero tardaría muchos minutos y aquí no se incluye. Para ver qué se está escribiendo, mira solo el final con tail.`;
 const lineas = (t: string): string[] => { const l = t.split("\n"); if (l.at(-1) === "") l.pop(); return l; };
 
 /** Lee los archivos indicados o la entrada. Escribe el error de los que fallen. */

@@ -207,3 +207,26 @@ test("el panel de DNS: borrar pide confirmación, Atrás y Escape lo cierran y e
   await page.locator("#manX").click();
   await expect(page.locator("#dns [name=valor]")).toHaveValue("999.1.1.1");
 });
+
+test("el MX se restaura pegando lo que enseña el panel, y las fichas solo ofrecen comandos (K-01, K-02)", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#bAverias").click();
+  for (const id of ["error502", "disco", "dominio"]) {
+    await page.locator(`[data-a="${id}"][data-m="solo"]`).click();
+    await page.locator("#vYa").click();
+    expect((await page.locator("#tSug button").allTextContents()).filter((t) => t.includes(":"))).toEqual([]);
+    if (id !== "dominio") await page.locator("#tClose").click();
+  }
+  await page.locator('[data-q="panel"]:visible').first().click();
+  const editar = page.getByLabel("Editar el registro MX de @"), valor = page.locator("#dns [name=valor]"), visto = page.locator("#dns .dreg", { has: editar }).locator(".dval");
+  await expect(visto).toContainText("10 mx.correo.example");
+  for (const v of ["mail.otro.example", "10 mx.correo.example"]) {
+    await editar.click();
+    if (v.startsWith("mail")) await expect(valor).toHaveValue("10 mx.correo.example");
+    await valor.fill(v);
+    await page.locator("#dns [type=submit]").click();
+  }
+  await expect(visto).toContainText("10 mx.correo.example");
+  await expect(page.locator("#dns .dcambios li").first()).toHaveText("Cambiado: MX @ → 10 mail.otro.example (TTL 3600)  ⇒  MX @ → 10 mx.correo.example (TTL 3600)");
+  await sinDesborde(page);
+});

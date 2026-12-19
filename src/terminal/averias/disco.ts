@@ -1,7 +1,7 @@
 import { legible } from "../comandos/archivos";
 import type { Maquina } from "../maquina";
 import { abre, bytesDe, libre, usado, type Archivo } from "../vfs";
-import { crecePorVisita, depuracion, pide, subeImagen, visita } from "../web";
+import { avisosPhp, crecePorVisita, depuracion, pide, subeImagen, visita } from "../web";
 import { acepta } from "./aceptacion";
 import { arch, archivoEn, en, INICIO, servidorSano, WEBS } from "./servidor";
 import type { Averia } from "./tipos";
@@ -92,6 +92,7 @@ export const disco: Averia = {
     if (visita(structuredClone(m), WEB).avisosALaVista) avisos.unshift("Ahora los avisos de PHP salen en la propia web, a la vista de los visitantes.");
     const limpia = !avisos.length;
     if (limpia && d.archivo) avisos.push("Has corregido el plugin, así que el registro ya no crece. Aun así, la depuración sigue activada: en una web publicada conviene quitarla, porque cualquiera puede leer wp-content/debug.log desde el navegador.");
+    else if (limpia && avisosPhp(m, RAIZ).length) avisos.push("debug.log ya no crece, pero los avisos del plugin siguen llegando a /var/log/nginx/error.log. Ese registro no llenará el disco, porque Ubuntu lo parte y lo comprime cada día. Lo que de verdad los quita es corregir el plugin: avisa a quien lo mantiene.");
     return { bien: true, limpia, resultado: s.mensaje, avisos };
   },
   pasos: [
@@ -132,7 +133,7 @@ export const disco: Averia = {
       pistas: [
         "Si lo dejas así, en unos meses estarás igual. ¿Quién escribe en debug.log, y por qué?",
         "Es el registro de depuración de WordPress, y se activa en wp-config.php. Alguien lo encendió para buscar un fallo y no lo apagó.",
-        "Abre el wp-config.php de esa web con sudo nano y busca WP_DEBUG: en una web publicada va en false. Con eso WordPress deja de apuntar avisos.",
+        "Abre el wp-config.php de esa web con sudo nano y busca WP_DEBUG: en una web publicada va en false. Con eso WordPress deja de escribir en debug.log. Los avisos del plugin pasan al error.log de nginx, que Ubuntu parte y comprime cada día.",
       ],
     },
   ],
@@ -143,9 +144,9 @@ export const disco: Averia = {
     { orden: "du -sh /var/www/*", nota: "Una web ocupa casi todo el disco; las otras, un par de megas." },
     { orden: `ls -lh ${CONTENIDO}`, nota: "debug.log, el registro de depuración, ocupa unos 30 GB." },
     { orden: `sudo truncate -s 0 ${LOG}`, nota: "Lo vacía sin borrarlo: el espacio vuelve al momento." },
-    { orden: `sudo nano ${RAIZ}/wp-config.php`, nota: "WP_DEBUG pasa a false: WordPress deja de apuntar." },
+    { orden: `sudo nano ${RAIZ}/wp-config.php`, nota: "WP_DEBUG pasa a false: WordPress deja de escribir en debug.log." },
     { orden: "df -h", nota: "El disco vuelve a tener sitio." },
   ],
   porque: "Alguien activó WP_DEBUG_LOG para buscar un fallo y lo dejó puesto. Un plugin daba un aviso por foto en cada visita, y en siete meses el registro llenó el disco. La portada seguía abriendo porque para leer no hace falta sitio; lo que fallaba era todo lo que escribe: subir fotos y guardar sesiones en la base de datos.",
-  alternativas: "También vale borrar debug.log y terminar el tail -f que alguien dejó mirándolo, que era quien retenía el espacio. Y la causa se puede quitar corrigiendo el plugin: con $_GET['orden'] ?? '' deja de dar el aviso. Lo ideal es hacer las dos cosas. Borrar fotos o la base de datos para hacer sitio nunca es la solución.",
+  alternativas: "También vale borrar debug.log y terminar el tail -f que alguien dejó mirándolo, que era quien retenía el espacio. Y la causa se puede quitar corrigiendo el plugin: con $_GET['orden'] ?? '' deja de dar el aviso. Lo ideal es hacer las dos cosas, porque con WP_DEBUG en false los avisos siguen llegando, aunque a /var/log/nginx/error.log. Borrar fotos o la base de datos para hacer sitio nunca es la solución.",
 };
