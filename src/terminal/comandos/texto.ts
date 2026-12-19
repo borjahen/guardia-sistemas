@@ -1,23 +1,25 @@
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
-import { ErrorFs, escribe, leeArchivo, normaliza, padreDe, puede, resuelve, une, type Archivo, type Nodo } from "../vfs";
-import { cadaUno, ruta } from "./archivos";
+import { bytesDe, ErrorFs, escribe, exigeSitio, ocupa, leeArchivo, normaliza, padreDe, puede, resuelve, une, type Archivo, type Nodo } from "../vfs";
+import { cadaUno, legible, ruta } from "./archivos";
 
 /** Texto de un archivo; un binario simulado no se vuelca, se avisa. */
-function texto(p: Proceso, x: string): string {
+function texto(p: Proceso, x: string, final = false): string {
   const n: Archivo = leeArchivo(p.m, p.usuario, ruta(p, x));
+  if (n.oculto && !final) throw new NoSimulado(enorme(x, n));
   if (n.binario) throw new NoSimulado(`«${x}» es un archivo binario (${n.binario.clase.split(",")[0]}): en una terminal real verías caracteres sin sentido. Compruébalo con file.`);
   return n.texto;
 }
+const enorme = (x: string, n: Archivo): string => `«${x}» ocupa ${legible(bytesDe(n))}: recorrerlo entero tardaría muchos minutos y aquí no se incluye. Para ver qué se está escribiendo, mira solo el final con tail.`;
 const lineas = (t: string): string[] => { const l = t.split("\n"); if (l.at(-1) === "") l.pop(); return l; };
 
 /** Lee los archivos indicados o la entrada. Escribe el error de los que fallen. */
-function fuentes(p: Proceso, nombre: string, archivos: string[], queja: (x: string, e: ErrorFs) => string = (x, e) => `${nombre}: ${x}: ${e.message}`): { hay: { nombre: string; texto: string }[]; codigo: number } {
+function fuentes(p: Proceso, nombre: string, archivos: string[], queja: (x: string, e: ErrorFs) => string = (x, e) => `${nombre}: ${x}: ${e.message}`, final = false): { hay: { nombre: string; texto: string }[]; codigo: number } {
   if (!archivos.length) {
     if (p.entrada === null) throw new NoSimulado(`${nombre} sin archivo se queda esperando a que escribas. En un servidor saldrías con Ctrl+C; aquí, dile qué archivo leer.`);
     return { hay: [{ nombre: "(entrada estándar)", texto: p.entrada }], codigo: 0 };
   }
   const hay: { nombre: string; texto: string }[] = [];
-  const codigo = cadaUno(p, archivos, (x) => hay.push({ nombre: x, texto: x === "-" ? (p.entrada ?? "") : texto(p, x) }), queja);
+  const codigo = cadaUno(p, archivos, (x) => hay.push({ nombre: x, texto: x === "-" ? (p.entrada ?? "") : texto(p, x, final) }), queja);
   return { hay, codigo };
 }
 
@@ -41,7 +43,8 @@ const trozo = (nombre: "head" | "tail"): Comando => (p) => {
   const v = o.get("n") ?? "10";
   if (!/^[+-]?\d+$/.test(v)) { p.err(`${nombre}: número inválido de líneas: «${v}»`); return 1; }
   const n = Math.abs(Number(v));
-  const { hay, codigo } = fuentes(p, nombre, resto, (x, e) => (e.codigo === "EISDIR" ? `${nombre}: error al leer '${x}': ${e.message}` : `${nombre}: no se puede abrir '${x}' para lectura: ${e.message}`));
+  const { hay, codigo } = fuentes(p, nombre, resto, (x, e) => (e.codigo === "EISDIR" ? `${nombre}: error al leer '${x}': ${e.message}` : `${nombre}: no se puede abrir '${x}' para lectura: ${e.message}`), nombre === "tail");
+  for (const h of hay) { const a = h.nombre.startsWith("(") ? null : leeArchivo(p.m, p.usuario, ruta(p, h.nombre)); if (a?.oculto && (v.startsWith("+") || n > lineas(h.texto).length)) throw new NoSimulado(`De «${h.nombre}», que ocupa ${legible(bytesDe(a))}, este simulador solo guarda las últimas ${lineas(h.texto).length} líneas. Pide menos con -n.`); }
   hay.forEach((h, i) => {
     if (hay.length > 1 && !o.has("q")) p.sal(`${i ? "\n" : ""}==> ${h.nombre} <==`);
     const l = lineas(h.texto);
@@ -85,6 +88,7 @@ const grep: Comando = (p) => {
         if (!puede(p.m, p.usuario, n, "r") || !puede(p.m, p.usuario, n, "x")) { queja(r, "Permiso denegado"); return; }
         for (const [k, h] of Object.entries(n.hijos)) mete(!resto.length && r === "." ? k : une(r, k), h);
       } else if (!puede(p.m, p.usuario, n, "r")) queja(r, "Permiso denegado");
+      else if (n.oculto) throw new NoSimulado(enorme(r, n));
       else if (!n.binario) fuente.push({ nombre: varios || o.has("H") ? r : null, texto: n.texto });
     };
     try {
@@ -240,6 +244,7 @@ const sed: Comando = (p) => {
     const r = ruta(p, x), antes = texto(p, x), real = resuelve(p.m, p.usuario, r), n = real.nodo;
     // sed -i crea un archivo temporal en la carpeta y lo renombra: necesita escribir en la carpeta.
     if (!puede(p.m, p.usuario, resuelve(p.m, p.usuario, padreDe(real.ruta)).nodo, "w")) throw new ErrorFs("EACCES");
+    exigeSitio(p.m, p.usuario, r, ocupa(n));
     if (guardaCopia) escribe(p.m, p.usuario, r + guardaCopia, antes, p.m.ahora);
     if (n.tipo === "archivo") { n.texto = pasa(antes); n.fecha = p.m.ahora; if (p.usuario !== "root") Object.assign(n, { dueno: p.usuario }); }
   }, (x, e) => (e.codigo === "EACCES" ? `sed: no se puede abrir el fichero temporal ${normaliza("..", ruta(p, x))}/sedQ4xT1a: ${e.message}` : `sed: no se puede leer ${x}: ${e.message}`));

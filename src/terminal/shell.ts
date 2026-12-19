@@ -3,7 +3,7 @@ import { registraLanzador } from "./comandos/archivos";
 import { EN_LINUX } from "./conocidos";
 import { pasaTiempo, type Maquina, type Sesion } from "./maquina";
 import { FaltaValor, NoSimulado, type Efecto, type Proceso, type Trozo } from "./proceso";
-import { comparaNombres, ErrorFs, escribe, lee, lista, normaliza } from "./vfs";
+import { comparaNombres, ErrorFs, escribe, lee, leeArchivo, lista, normaliza } from "./vfs";
 
 /** Lo que devuelve ejecutar una línea: texto para la pantalla y, si toca, algo que abrir. */
 export interface Resultado { trozos: Trozo[]; efecto: Efecto | null }
@@ -202,7 +202,11 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
       }
     }
     if (o.entrada !== null) {
-      try { entrada = lee(m, s.usuario, normaliza(o.entrada, s.cwd)); } catch (e) {
+      try {
+        const n = leeArchivo(m, s.usuario, normaliza(o.entrada, s.cwd));
+        if (n.oculto) throw new NoSimulado(`«${o.entrada}» es enorme: leerlo entero tardaría muchos minutos. Mira el final con tail.`);
+        entrada = n.texto;
+      } catch (e) {
         if (!(e instanceof ErrorFs)) throw e;
         sale.push({ canal: 2, texto: `bash: ${o.entrada}: ${e.message}\n` });
         codigo = 1;
@@ -211,7 +215,15 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
       }
     }
     if (!o.args.length) return;
-    const aArchivo = (r: Redireccion, t: string): void => { if (r.destino !== "/dev/null") escribe(m, s.usuario, normaliza(r.destino, s.cwd), t, m.ahora, { anade: true }); };
+    let lleno = false;
+    const aArchivo = (r: Redireccion, t: string): void => {
+      if (r.destino === "/dev/null") return;
+      try { escribe(m, s.usuario, normaliza(r.destino, s.cwd), t, m.ahora, { anade: true }); } catch (e) {
+        if (!(e instanceof ErrorFs) || e.codigo !== "ENOSPC") throw e;
+        if (!lleno) sale.push({ canal: 2, texto: `${o.args[0] === "echo" ? "bash: " : ""}${o.args[0]}: error de escritura: ${e.message}\n` });
+        lleno = true;
+      }
+    };
     let tubo = "";
     const manda = (a: Redireccion | "salida" | "error", t: string): void => {
       if (typeof a === "object") aArchivo(a, t);
@@ -226,6 +238,7 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
       m, s: propia, usuario: s.usuario, entrada: i === 0 && o.entrada === null ? null : entrada, pantalla: ultimo && a1 === "salida", conSudo: false,
       escribe: uno, sal: (t) => uno(`${t}\n`), err: (t) => dos(`${t}\n`), efecto: pon,
     }, nombre, args);
+    if (lleno) codigo = 1;
     entrada = tubo;
   });
   return codigo;
@@ -272,3 +285,11 @@ export function prompt(m: Maquina, s: Sesion): string {
 }
 
 registraLanzador((p, nombre, args) => lanza(p, nombre, args));
+
+/** sh -c "…": una línea entera con otro usuario. Con sudo delante, también la redirección se hace como root. */
+COMANDOS.sh = COMANDOS.bash = (p) => {
+  if (p.args[0] !== "-c" || p.args.length !== 2) throw new NoSimulado("De bash, este simulador incluye bash -c \"ORDEN\" y, con sudo, abrir una consola de root.");
+  const s: Sesion = { ...p.s, usuario: p.usuario, historial: [], pila: [] }, r = ejecuta(p.m, s, p.args[1]!);
+  for (const t of r.trozos) { if (t.canal === "sim") throw new NoSimulado(t.texto.trimEnd()); if (t.canal === 1) p.escribe(t.texto); else p.err(t.texto.replace(/\n$/, "")); }
+  return s.salida;
+};

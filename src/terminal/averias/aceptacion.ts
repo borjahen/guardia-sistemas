@@ -1,6 +1,6 @@
 import type { Maquina } from "../maquina";
 import { ubicacionPara, type Sitio } from "../nginx";
-import { arranca, para } from "../servicios";
+import { activo, arranca, para, reinicia } from "../servicios";
 import { recorre, type Nodo } from "../vfs";
 import { subeImagen, visita, type Visita } from "../web";
 import { servidorSano, WEBS } from "./servidor";
@@ -32,21 +32,26 @@ const responde = (v: Visita): string => (v.codigo === null ? "El navegador no pu
 
 const mesSiguiente = (t: number): number => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 3, 10); };
 const lista = (xs: string[]): string => (xs.length > 3 ? `${xs.slice(0, 3).join(", ")} y ${xs.length - 3} más` : xs.join(", "));
+/** Lo que no se puede borrar: las webs, la base de datos, las copias y los registros del servidor. */
+const IMPORTA = /^\/var\/(www|lib\/mysql|backups|log)\//;
 const deWeb = (ruta: string): string => ruta.replace(/^\/var\/www\/[^/]+\//, "");
 
-export function acepta(m: Maquina, web: Web): Aceptacion {
+export function acepta(m: Maquina, web: Web, partida?: Maquina): Aceptacion {
+  // `partida`: cómo estaba el servidor al empezar, si la avería añade cosas que no están en el servidor sano.
   const raiz = `/var/www/${web.dominio}`, avisos: string[] = [];
   const ahora = visita(structuredClone(m), web.dominio);
   if (ahora.codigo !== 200 || !ahora.titulo) return { fallo: { resultado: responde(ahora), aviso: lecturaDe(ahora) }, avisos };
   const otraWeb = Object.values(WEBS).find((w) => w !== web && w.titulo === ahora.titulo);
   if (otraWeb) return { fallo: { resultado: `En ${web.dominio} aparece la web de otro cliente: «${ahora.titulo}».`, aviso: "nginx ha arrancado, pero ya no reconoce el dominio de este cliente y enseña la primera web que tiene." }, avisos };
 
-  // 1. ¿Sobrevivirá a un reinicio? Se arranca de nuevo con lo que hay en el disco.
-  const c = structuredClone(m), sano = servidorSano();
-  let arrancan = true;
-  for (const u of ["php8.3-fpm", "nginx"]) { para(c, u); arrancan = arranca(c, u) && arrancan; }
+  // 1. ¿Sobrevivirá a un reinicio? Se apaga y se enciende una copia. Lo que no arranca solo se dice aparte, y en la
+  // copia se enciende para poder mirar lo demás.
+  const c = structuredClone(m), sano = partida ?? servidorSano(), PILA = ["nginx", "php8.3-fpm", "mysql"];
+  for (const u of PILA) c.servicios[u]!.habilitado = true;
+  reinicia(c);
+  const arrancan = PILA.every((u) => activo(c, u));
   if (!arrancan) avisos.push("Ahora se ve porque nginx sigue usando la configuración que cargó antes, pero la que hay en el disco tiene un error. En cuanto se reinicie el servidor, caerán todas las webs.");
-  for (const u of ["nginx", "php8.3-fpm", "mysql"]) if (!m.servicios[u]!.habilitado) avisos.push(`${u} está en marcha, pero no arrancará solo si se reinicia el servidor: aparece como «disabled».`);
+  for (const u of PILA) if (!m.servicios[u]!.habilitado) avisos.push(`${u} está en marcha, pero no arrancará solo: aparece como «disabled». La web volverá a caer la próxima vez que se reinicie el servidor.`);
 
   if (arrancan) {
     // 2. Las tres webs, como las ve un visitante.
@@ -70,7 +75,7 @@ export function acepta(m: Maquina, web: Web): Aceptacion {
   const antes = new Map<string, Nodo>(recorre(sano.raiz, "/"));
   for (const [r, n] of antes) {
     const a = actual.get(r);
-    if (!a) { if (r.startsWith("/var/www/")) perdidos.push(r); continue; }
+    if (!a) { if (IMPORTA.test(r)) perdidos.push(r); continue; }
     if (!r.startsWith(`${raiz}/`) && r !== raiz && a.dueno !== n.dueno) duenos.push({ ruta: r, es: a.dueno, era: n.dueno });
   }
   for (const [r, n] of actual) if (n.tipo !== "enlace" && (n.modo & 0o002) && !((antes.get(r)?.modo ?? 0) & 0o002)) abiertos.push(r);

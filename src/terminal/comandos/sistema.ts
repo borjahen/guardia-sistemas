@@ -1,13 +1,14 @@
 import { FICHAS } from "../../contenido/fichas";
 import { EN_LINUX } from "../conocidos";
-import { fechaDate, fechaJournal, fechaNginx, fechaSystemd, haceCuanto, horaReloj, nuevoPid, type Apunte, type Maquina } from "../maquina";
+import { fechaDate, fechaJournal, fechaNginx, fechaSystemd, haceCuanto, horaReloj, IP_PRIVADA, IP_PUBLICA, nuevoPid, type Apunte, type Maquina } from "../maquina";
 import { analizaConfiguracion, ErrorNginx } from "../nginx";
 import { revisaPhp } from "../php";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
 import { activo, arranca, completo, ordenPrevia, para, programa, puertosAbiertos, recarga, unidadDe } from "../servicios";
-import { ErrorFs, lee } from "../vfs";
+import { ErrorFs, lee, libre, real, resuelve, usado } from "../vfs";
 import { COMANDOS } from "./index";
-import { ruta } from "./archivos";
+import { legible, ruta } from "./archivos";
+import { procesos, reiniciaServidor } from "./procesos";
 
 /* ---------- systemctl ---------- */
 const esRoot = (p: Proceso): boolean => p.usuario === "root";
@@ -19,8 +20,9 @@ function estado(p: Proceso, u: string, lineas: number): number {
   const marca = vivo ? "●" : s.estado === "failed" ? "×" : "○";
   const socket = u.endsWith(".socket");
   const l = [`${marca} ${completo(u)} - ${s.descripcion}`, `     Loaded: loaded (/usr/lib/systemd/system/${completo(u)}; ${s.habilitado ? "enabled" : "disabled"}; preset: enabled)`];
-  const hace = `since ${fechaSystemd(s.desde)}; ${haceCuanto(m.ahora - s.desde)}`;
-  l.push(`     Active: ${vivo ? "active (running)" : s.estado === "failed" ? "failed (Result: exit-code)" : "inactive (dead)"} ${hace}`);
+  // Si no ha arrancado desde que se encendió el servidor, no hay fecha que dar.
+  const hace = s.desde ? ` since ${fechaSystemd(s.desde)}; ${haceCuanto(m.ahora - s.desde)}` : "";
+  l.push(`     Active: ${vivo ? "active (running)" : s.estado === "failed" ? "failed (Result: exit-code)" : "inactive (dead)"}${hace}`);
   if (socket) l.push(`   Triggers: ● ${completo(u.replace(".socket", ""))}`, "     Listen: 0.0.0.0:22 (Stream)", "             [::]:22 (Stream)");
   if (s.porSocket) l.push(`TriggeredBy: ${activo(m, s.porSocket) ? "●" : "○"} ${s.porSocket}`);
   s.documentacion.forEach((d, i) => l.push(`${i ? "             " : "       Docs: "}${d}`));
@@ -31,7 +33,8 @@ function estado(p: Proceso, u: string, lineas: number): number {
   }
   p.sal(l.join("\n"));
   if (puedeLeerJournal(p)) {
-    const j = m.journal.filter((a) => a.unidad === u).slice(lineas ? -lineas : Infinity);
+    // Solo lo apuntado desde que se encendió el servidor.
+    const j = m.journal.filter((a) => a.unidad === u && a.t >= m.arranque).slice(lineas ? -lineas : Infinity);
     if (j.length) p.sal(`\n${j.map((a) => lineaJournal(m, a)).join("\n")}`);
   } else p.sal("\nWarning: some journal files were not opened due to insufficient permissions.");
   return vivo ? 0 : 3;
@@ -62,8 +65,9 @@ const systemctl: Comando = (p) => {
     });
     return codigo;
   }
+  if (accion === "reboot") { if (!esRoot(p)) { p.err("Call to Reboot failed: Interactive authentication required."); return 1; } return reiniciaServidor(p); }
   if (!CAMBIAN.has(accion)) {
-    if (["kill", "mask", "unmask", "edit", "list-unit-files", "list-dependencies", "reboot", "poweroff", "isolate", "set-property", "list-timers", "list-sockets", "halt", "suspend"].includes(accion)) throw new NoSimulado(`«systemctl ${accion}» existe en Linux, pero este simulador no lo incluye.`);
+    if (["kill", "mask", "unmask", "edit", "list-unit-files", "list-dependencies", "poweroff", "isolate", "set-property", "list-timers", "list-sockets", "halt", "suspend"].includes(accion)) throw new NoSimulado(`«systemctl ${accion}» existe en Linux, pero este simulador no lo incluye.`);
     p.err(`Unknown command verb '${accion}'.`);
     return 1;
   }
@@ -205,11 +209,6 @@ const php: Comando = (p) => {
 };
 
 /* ---------- procesos y recursos ---------- */
-const procesos = (m: Maquina): { pid: number; usuario: string; orden: string; desde: number }[] => [
-  { pid: 1, usuario: "root", orden: "/sbin/init", desde: m.arranque },
-  ...Object.values(m.servicios).filter((s) => s.estado === "active").flatMap((s) => s.procesos.map((x) => ({ ...x, desde: s.desde }))),
-].sort((a, b) => a.pid - b.pid);
-
 /** ps enseña la hora si el proceso es de hoy y el día si es de antes: 10:13 o dic06. */
 const inicio = (m: Maquina, t: number): string => (m.ahora - t < 86400e3 ? horaReloj(t).slice(0, 5) : fechaJournal(t).slice(0, 6).replace(" ", ""));
 const ps: Comando = (p) => {
@@ -243,11 +242,21 @@ const ss: Comando = (p) => {
   for (const x of abiertos.sort((a, b) => a.puerto - b.puerto)) p.sal(`${conTipo ? "tcp   " : ""}LISTEN  0       511     ${`${x.direccion}:${x.puerto}`.padStart(19)}          0.0.0.0:*    ${o.has("p") && esRoot(p) ? `  users:(("${x.nombre}",pid=${x.pid},fd=6))` : ""}`);
   return 0;
 };
+const lista1 = (p: Proceso, r: string): void => void resuelve(p.m, p.usuario, r);
 const df: Comando = (p) => {
-  const { o } = opciones("df", p.args, "hTi", { "--human-readable": "h" });
+  const { o, resto } = opciones("df", p.args, "hTi", { "--human-readable": "h", "--inodes": "i", "--print-type": "T" });
   if (o.has("i") || o.has("T")) throw new NoSimulado("De df, este simulador incluye df y df -h.");
-  p.sal(o.has("h") ? "S.ficheros     Tamaño Usados  Disp Uso% Montado en\n/dev/sda1         40G    12G   26G  32% /\ntmpfs            392M   1,1M  391M   1% /run" : "S.ficheros     bloques de 1K   Usados Disponibles Uso% Montado en\n/dev/sda1           41152736 12582912    27262976  32% /\ntmpfs                 401408     1126      400282   1% /run");
-  return 0;
+  const total = p.m.disco!.total, gasta = usado(p.m), queda = libre(p.m, "admin"), fila = (de: string, t: number, u: number, d: number, en: string): string => {
+    const uso = `${Math.ceil((u / (u + d)) * 100)}%`, t2 = (k: number): string => (k ? legible(k * 1024) : "0");
+    return o.has("h") ? `${de.padEnd(14)} ${t2(t).padStart(6)} ${t2(u).padStart(6)} ${t2(d).padStart(5)} ${uso.padStart(4)} ${en}` : `${de.padEnd(14)} ${String(t).padStart(13)} ${String(u).padStart(8)} ${String(d).padStart(11)} ${uso.padStart(4)} ${en}`;
+  };
+  const filas: Record<string, string> = { "/": fila("/dev/sda1", total, gasta, queda, "/"), "/run": fila("tmpfs", 401_408, 1126, 400_282, "/run") };
+  let codigo = 0;
+  const quiere = new Set<string>();
+  for (const x of resto) try { const r = real(p.m, p.usuario, ruta(p, x)); lista1(p, r); quiere.add(/^\/run(\/|$)/.test(r) ? "/run" : "/"); } catch (e) { if (!(e instanceof ErrorFs)) throw e; p.err(`df: ${x}: ${e.message}`); codigo = 1; }
+  if (resto.length && !quiere.size) return 1;
+  p.sal([o.has("h") ? "S.ficheros     Tamaño Usados  Disp Uso% Montado en" : "S.ficheros     bloques de 1K   Usados Disponibles Uso% Montado en", ...Object.entries(filas).filter(([k]) => !resto.length || quiere.has(k)).map(([, f]) => f)].join("\n"));
+  return codigo;
 };
 const free: Comando = (p) => {
   const { o } = opciones("free", p.args, "hm", { "--human": "h", "--mega": "m" });
@@ -261,7 +270,7 @@ const uptime: Comando = (p) => { const d = Math.floor((p.m.ahora - p.m.arranque)
 /** Órdenes que son parte de bash y no tienen un programa en el disco. echo y pwd tienen las dos cosas. */
 const SOLO_BASH = new Set((": . alias bg bind break builtin caller cd command compgen complete compopt continue coproc declare dirs disown enable eval exec exit export fc fg function getopts hash help history jobs let local logout mapfile popd pushd read readarray readonly return set shift shopt source suspend times trap type typeset ulimit umask unalias unset wait").split(" "));
 const INTERNOS = new Set([...SOLO_BASH, "echo", "pwd", "true", "false", "test", "[", "printf", "kill"]);
-const dondeEsta = (c: string): string => `${["nginx"].includes(c) ? "/usr/sbin" : "/usr/bin"}/${c}`;
+const dondeEsta = (c: string): string => `${["nginx", "reboot", "shutdown"].includes(c) ? "/usr/sbin" : "/usr/bin"}/${c}`;
 const which: Comando = (p) => {
   let codigo = 0;
   for (const x of p.args.filter((a) => !a.startsWith("-"))) if (SOLO_BASH.has(x) || x === "ll") codigo = 1; else if (COMANDOS[x]) p.sal(dondeEsta(x)); else if (EN_LINUX.has(x)) throw new NoSimulado(`«${x}» existe en Linux, pero este simulador no lo incluye.`); else codigo = 1;
@@ -282,7 +291,11 @@ const man: Comando = (p) => {
   return 0;
 };
 const history: Comando = (p) => { p.s.historial.forEach((l, i) => p.sal(`${String(i + 1).padStart(5)}  ${l}`)); };
-const hostname: Comando = (p) => { if (p.args.length) throw new NoSimulado("De hostname, este simulador incluye solo «hostname»."); p.sal(p.m.nombre); };
+const hostname: Comando = (p) => {
+  if (p.args[0] === "-I" && p.args.length === 1) { p.sal(`${IP_PUBLICA} ${IP_PRIVADA} `); return; }
+  if (p.args.length) throw new NoSimulado("De hostname, este simulador incluye «hostname» y «hostname -I».");
+  p.sal(p.m.nombre);
+};
 const date: Comando = (p) => { if (p.args.length) throw new NoSimulado("De date, este simulador incluye solo «date», sin formato."); p.sal(fechaDate(p.m.ahora)); };
 
 export const SISTEMA: Record<string, Comando> = {

@@ -1,6 +1,6 @@
 import { analizaConfiguracion, ErrorNginx } from "./nginx";
 import { apunta, fechaNginx, nuevoPid, type Maquina, type Servicio } from "./maquina";
-import { borra, coloca, existe } from "./vfs";
+import { abre, borra, coloca, escribe, existe, recorre, resuelve, suelta, type Carpeta } from "./vfs";
 
 /** Nombre de la unidad tal como la conoce systemd («nginx» → «nginx.service»), o null si no existe. */
 export function unidadDe(m: Maquina, nombre: string): string | null {
@@ -18,6 +18,7 @@ export const activo = (m: Maquina, u: string): boolean => m.servicios[u]?.estado
 /** Qué impide arrancar un servicio, o null si puede. nginx valida su configuración con `nginx -t` antes de arrancar. */
 function impedimento(m: Maquina, u: string): string[] | null {
   if (u !== "nginx") return null;
+  if (!existe(m, "root", "/var/log/nginx")) return ['open() "/var/log/nginx/error.log" failed (2: No such file or directory)', "nginx: configuration file /etc/nginx/nginx.conf test failed"];
   try { m.nginxCargado = analizaConfiguracion(m, "root"); return null; } catch (e) {
     if (!(e instanceof ErrorNginx)) throw e;
     return [e.message, "nginx: configuration file /etc/nginx/nginx.conf test failed"];
@@ -27,6 +28,14 @@ const PHP = "php8.3-fpm";
 export const SOCKET_PHP = "/run/php/php8.3-fpm.sock";
 export function ponSocketPhp(m: Maquina): void {
   try { coloca(m, "root", SOCKET_PHP, { tipo: "archivo", texto: "", socket: true, dueno: "www-data", grupo: "www-data", modo: 0o660, fecha: m.ahora }, m.ahora); } catch { /* sin /run/php no hay dónde crearlo */ }
+}
+
+/** Archivos que cada servicio tiene abiertos mientras funciona. nginx crea sus registros si faltan. */
+export function abreLosSuyos(m: Maquina, u: string): void {
+  suelta(m, u);
+  if (u === "nginx") for (const r of ["/var/log/nginx/access.log", "/var/log/nginx/error.log"]) { if (!existe(m, "root", r)) try { escribe(m, "root", r, "", m.ahora); } catch { continue; } abre(m, u, [r]); }
+  if (u === PHP && existe(m, "root", "/var/log/php8.3-fpm.log")) abre(m, u, ["/var/log/php8.3-fpm.log"]);
+  if (u === "mysql" && existe(m, "root", "/var/lib/mysql")) abre(m, u, [...recorre(resuelve(m, "root", "/var/lib/mysql").nodo, "/var/lib/mysql")].filter(([, n]) => n.tipo === "archivo").map(([r]) => r));
 }
 
 const ARRANQUE: Record<string, string> = { nginx: "/usr/sbin/nginx -t -q -g daemon on; master_process on;" };
@@ -61,6 +70,7 @@ export function arranca(m: Maquina, u: string): boolean {
   s.procesos = s.procesos.map((p, i) => ({ ...p, pid: i ? nuevoPid(m) : s.pid }));
   Object.assign(s, { estado: "active", desde: m.ahora });
   if (u === PHP) ponSocketPhp(m);
+  abreLosSuyos(m, u);
   di(m, u, `Started ${titulo(u, s)}.`);
   return true;
 }
@@ -71,6 +81,7 @@ export function para(m: Maquina, u: string): void {
   if (s.estado !== "active") return;
   if (u.endsWith(".socket")) { Object.assign(s, { estado: "inactive", desde: m.ahora }); di(m, u, `Closed ${titulo(u, s)}.`); return; }
   if (u === PHP) try { borra(m, "root", SOCKET_PHP, m.ahora); } catch { /* ya no estaba */ }
+  suelta(m, u);
   di(m, u, `Stopping ${titulo(u, s)}...`);
   di(m, u, `${u}.service: Deactivated successfully.`);
   di(m, u, `Stopped ${titulo(u, s)}.`);
@@ -90,8 +101,34 @@ export function recarga(m: Maquina, u: string): boolean {
     di(m, u, `Reload failed for ${titulo(u, s)}.`, 3);
     return false;
   }
+  if (u === "nginx") abreLosSuyos(m, u);
   di(m, u, `Reloaded ${titulo(u, s)}.`);
   return true;
+}
+
+/**
+ * Apaga y enciende el servidor. Vuelve solo lo que está habilitado; se pierden los procesos sueltos y lo que había
+ * en /run y en /tmp, que Ubuntu vacía al arrancar.
+ */
+export function reinicia(m: Maquina): void {
+  for (const u of Object.keys(m.servicios)) if (u !== "ssh" && !u.endsWith(".socket")) para(m, u);
+  m.sueltos = [];
+  m.abiertos = [];
+  m.borrados = [];
+  const carpeta = (r: string): Carpeta | null => { try { const n = resuelve(m, "root", r).nodo; return n.tipo === "carpeta" ? n : null; } catch { return null; } };
+  const tmp = carpeta("/tmp"), run = carpeta("/run");
+  if (tmp) tmp.hijos = {};
+  if (run) run.hijos = { php: { tipo: "carpeta", hijos: {}, dueno: "www-data", grupo: "www-data", modo: 0o755, fecha: m.ahora } };
+  m.ahora += 35_000;
+  m.arranque = m.ahora;
+  m.siguientePid = 640;
+  for (const s of Object.values(m.servicios)) { s.estado = "inactive"; s.desde = 0; delete s.duracion; delete s.pidFallo; }
+  m.ahora += 4000;
+  for (const [u, s] of Object.entries(m.servicios)) if (s.habilitado) arranca(m, u);
+  m.ahora += 20_000;
+  // Al volver a entrar por SSH, su socket arranca el servicio.
+  arranca(m, "ssh");
+  m.siguientePid = 2300;
 }
 
 /** Puertos que atiende cada servicio activo; los de nginx salen de su configuración cargada. */

@@ -1,6 +1,7 @@
 import { dos } from "../motor/util";
 import type { Sitio } from "./nginx";
-import { escribe, type Disco } from "./vfs";
+import { anexa, resuelve, type Disco } from "./vfs";
+import type { Dns } from "./dns";
 
 export interface Apunte {
   t: number;
@@ -42,6 +43,10 @@ export interface Maquina extends Disco {
   journal: Apunte[];
   /** Configuración que nginx tiene cargada: la del último arranque o recarga, no la que hay en el disco. */
   nginxCargado: Sitio[];
+  /** Procesos que no son de ningún servicio, como los que alguien deja en marcha. */
+  sueltos?: { pid: number; usuario: string; orden: string; desde: number }[];
+  /** Registros de los dominios y lo que recuerda de ellos el DNS que usa este servidor. */
+  dns?: Dns;
   /** Raíz de cada WordPress → tema activo, que en realidad se guarda en su base de datos. */
   temas: Record<string, string>;
 }
@@ -71,6 +76,10 @@ const DIAS = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
 const dia = (d: Date): string => `${d.getUTCFullYear()}-${dos(d.getUTCMonth() + 1)}-${dos(d.getUTCDate())}`;
 const hora = (d: Date): string => `${dos(d.getUTCHours())}:${dos(d.getUTCMinutes())}:${dos(d.getUTCSeconds())}`;
 
+/** 18-Dec-2026 10:12:01 UTC, como la escribe PHP en sus registros */
+export const fechaPhp = (t: number): string => { const d = new Date(t); return `${dos(d.getUTCDate())}-${MESES_EN[d.getUTCMonth()]}-${d.getUTCFullYear()} ${hora(d)} UTC`; };
+/** Fri Dec 18 10:12:01 UTC 2026, como la escribe dig */
+export const fechaDig = (t: number): string => { const d = new Date(t); return `${DIAS_EN[d.getUTCDay()]} ${MESES_EN[d.getUTCMonth()]} ${dos(d.getUTCDate())} ${hora(d)} UTC ${d.getUTCFullYear()}`; };
 /** dic 18 10:12:01 */
 export const fechaJournal = (t: number): string => { const d = new Date(t); return `${MESES[d.getUTCMonth()]} ${dos(d.getUTCDate())} ${hora(d)}`; };
 /** dic 18 10:12, o dic 18  2025 si es de otro año */
@@ -106,9 +115,21 @@ export function haceCuanto(ms: number): string {
 /** Apunta en el journal y, como hace rsyslog en Ubuntu, también en /var/log/syslog. */
 export function apunta(m: Maquina, unidad: string, programa: string, pid: number, texto: string, prioridad = 6, t = m.ahora): void {
   m.journal.push({ t, unidad, programa, pid, texto, prioridad });
-  anota(m, "/var/log/syslog", `${new Date(t).toISOString().replace("Z", "000+00:00")} ${m.nombre} ${programa}[${pid}]: ${texto}\n`);
+  anota(m, "/var/log/syslog", `${new Date(t).toISOString().replace("Z", "000+00:00")} ${m.nombre} ${programa}[${pid}]: ${texto}\n`, "syslog", "syslog");
 }
-/** Añade una línea a un registro. Si el archivo o su carpeta ya no están, la línea se pierde, como pasaría de verdad. */
-export function anota(m: Maquina, ruta: string, linea: string): void {
-  try { escribe(m, "root", ruta, linea, m.ahora, { anade: true }); } catch { /* el registro no se puede escribir */ }
+/**
+ * Añade una línea a un registro que un servicio tiene abierto. Escribe en el archivo que abrió, aunque lo hayan movido
+ * o borrado después. Si no queda sitio para su usuario, la línea se pierde, como pasa de verdad.
+ */
+export function anota(m: Maquina, ruta: string, linea: string, quien = "nginx", usuario = "www-data"): void {
+  const suyo = (a: { quien: string; como: string }): boolean => a.quien === quien && a.como === ruta;
+  const borrado = m.borrados?.find((b) => b.por.some(suyo));
+  if (borrado) { anexa(m, usuario, borrado.nodo, linea, m.ahora); return; }
+  try {
+    const n = resuelve(m, "root", m.abiertos?.find(suyo)?.ruta ?? ruta).nodo;
+    if (n.tipo === "archivo") anexa(m, usuario, n, linea, m.ahora);
+  } catch { /* el registro ya no está */ }
 }
+
+/* ---------- direcciones del servidor ---------- */
+export const IP_PUBLICA = "203.0.113.20", IP_PRIVADA = "10.0.0.5";

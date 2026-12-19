@@ -16,12 +16,16 @@ export interface Archivo extends NodoBase {
   texto: string;
   /** Para binarios simulados: lo que diría `file` y su tamaño. El texto queda vacío. */
   binario?: { clase: string; bytes: number };
+  /** Bytes anteriores a `texto` de un archivo enorme: solo se guarda el final. */
+  oculto?: number;
   /** Punto de conexión entre procesos, como el de PHP. En `ls -l` sale con una s. */
   socket?: boolean;
 }
 export interface Carpeta extends NodoBase {
   tipo: "carpeta";
   hijos: Record<string, Nodo>;
+  /** Bytes de lo que hay dentro y no se enseña: las carpetas propias del sistema. */
+  peso?: number;
 }
 export interface Enlace extends NodoBase {
   tipo: "enlace";
@@ -41,9 +45,16 @@ export interface Disco {
   cuentas: Record<string, Cuenta>;
   /** Grupo → GID. */
   grupos: Record<string, number>;
+  /** Tamaño del disco, en KiB. Como ext4, guarda una parte que solo puede usar root. Sin esto, no se llena nunca. */
+  disco?: { total: number; reservado: number };
+  /** Archivos que tienen abiertos los procesos. `quien` es un servicio («nginx») o «pid:4123»; `como`, la ruta con que lo abrió. */
+  abiertos?: Abierto[];
+  /** Archivos ya borrados que algún proceso sigue teniendo abiertos: ocupan sitio hasta que los suelte. */
+  borrados?: { ruta: string; nodo: Archivo; por: Abierto[] }[];
 }
+export interface Abierto { quien: string; ruta: string; como: string }
 
-export type CodigoError = "ENOENT" | "ENOTDIR" | "EACCES" | "EISDIR" | "EEXIST" | "ENOTEMPTY" | "EPERM" | "ELOOP" | "EINVAL";
+export type CodigoError = "ENOENT" | "ENOTDIR" | "EACCES" | "EISDIR" | "EEXIST" | "ENOTEMPTY" | "EPERM" | "ELOOP" | "EINVAL" | "ENOSPC";
 const TEXTO_ERROR: Record<CodigoError, string> = {
   ENOENT: "No existe el archivo o el directorio",
   ENOTDIR: "No es un directorio",
@@ -54,6 +65,7 @@ const TEXTO_ERROR: Record<CodigoError, string> = {
   EPERM: "Operación no permitida",
   ELOOP: "Demasiados niveles de enlaces simbólicos",
   EINVAL: "Argumento inválido",
+  ENOSPC: "No queda espacio en el dispositivo",
 };
 export class ErrorFs extends Error {
   constructor(readonly codigo: CodigoError) { super(TEXTO_ERROR[codigo]); }
@@ -146,7 +158,52 @@ export function leeArchivo(d: Disco, usuario: string, ruta: string): Archivo {
 export const lee = (d: Disco, usuario: string, ruta: string): string => leeArchivo(d, usuario, ruta).texto;
 
 export const bytesDe = (n: Nodo): number =>
-  n.tipo === "archivo" ? (n.binario?.bytes ?? new TextEncoder().encode(n.texto).length) : n.tipo === "enlace" ? n.destino.length : 4096;
+  n.tipo === "archivo" ? (n.binario?.bytes ?? (n.oculto ?? 0) + new TextEncoder().encode(n.texto).length) : n.tipo === "enlace" ? n.destino.length : 4096;
+
+/* ---------- espacio ---------- */
+/** Lo que ocupa un nodo en el disco, en KiB: bloques enteros de 4. */
+export const ocupa = (n: Nodo): number => (n.tipo === "enlace" || (n.tipo === "archivo" && n.socket) ? 0 : Math.ceil((bytesDe(n) + (n.tipo === "carpeta" ? (n.peso ?? 0) : 0)) / 4096) * 4);
+const ocupaTodo = (n: Nodo): number => [...recorre(n, "")].reduce((t, [, x]) => t + ocupa(x), 0);
+/** /run y /dev están en memoria, no en el disco. */
+const enMemoria = (ruta: string): boolean => /^\/(run|dev)(\/|$)/.test(normaliza(ruta));
+export function usado(d: Disco): number {
+  const vivos = Object.entries(d.raiz.hijos).filter(([k]) => k !== "run" && k !== "dev").reduce((t, [, n]) => t + ocupaTodo(n), 4);
+  return vivos + (d.borrados ?? []).reduce((t, b) => t + ocupa(b.nodo), 0);
+}
+/** KiB que puede usar todavía una cuenta. */
+export const libre = (d: Disco, usuario: string): number => (d.disco ? Math.max(0, d.disco.total - usado(d) - (usuario === "root" ? 0 : d.disco.reservado)) : Infinity);
+export function exigeSitio(d: Disco, usuario: string, ruta: string, kib: number): void {
+  if (kib > 0 && !enMemoria(ruta) && libre(d, usuario) < kib) throw new ErrorFs("ENOSPC");
+}
+/** Añade al final de un archivo ya abierto, si cabe. Lo que no cabe se pierde. */
+export function anexa(d: Disco, usuario: string, n: Archivo, texto: string, fecha: number): boolean {
+  const antes = n.texto, kib = ocupa(n), sitio = libre(d, usuario);
+  n.texto += texto;
+  if (ocupa(n) - kib > sitio) { n.texto = antes; return false; }
+  n.fecha = fecha;
+  return true;
+}
+
+/* ---------- archivos abiertos ---------- */
+export function abre(d: Disco, quien: string, rutas: readonly string[]): void { (d.abiertos ??= []).push(...rutas.map((ruta) => ({ quien, ruta, como: ruta }))); }
+/** Un proceso termina o cierra sus archivos: los que estaban borrados dejan por fin de ocupar sitio. */
+export function suelta(d: Disco, quien: string): void {
+  d.abiertos = (d.abiertos ?? []).filter((a) => a.quien !== quien);
+  d.borrados = (d.borrados ?? []).map((b) => ({ ...b, por: b.por.filter((a) => a.quien !== quien) })).filter((b) => b.por.length);
+}
+/** Se quita un nodo del árbol. Lo que alguien tenga abierto sigue existiendo, aunque ya no tenga nombre. */
+function desengancha(d: Disco, ruta: string, nodo: Nodo): void {
+  for (const [r, n] of recorre(nodo, ruta)) {
+    const por = (d.abiertos ?? []).filter((a) => a.ruta === r);
+    if (n.tipo !== "archivo" || !por.length) continue;
+    (d.borrados ??= []).push({ ruta: r, nodo: n, por });
+    d.abiertos = d.abiertos!.filter((a) => a.ruta !== r);
+  }
+}
+/** Al mover un archivo, quien lo tenía abierto sigue con él en su sitio nuevo. */
+export function siguenAbiertos(d: Disco, de: string, a: string): void {
+  for (const x of d.abiertos ?? []) if (x.ruta === de || x.ruta.startsWith(`${de}/`)) x.ruta = a + x.ruta.slice(de.length);
+}
 
 /* ---------- escribir ---------- */
 const grupoDe = (d: Disco, usuario: string): string => {
@@ -176,23 +233,35 @@ export function escribe(d: Disco, usuario: string, ruta: string, texto: string, 
     if (nodo.tipo === "carpeta") throw new ErrorFs("EISDIR");
     if (nodo.tipo !== "archivo") throw new ErrorFs("ENOENT");
     if (!puede(d, usuario, nodo, "w")) throw new ErrorFs("EACCES");
-    nodo.texto = opts.anade ? nodo.texto + texto : texto;
-    delete nodo.binario;
+    // Escribir de nuevo vacía primero el archivo: si luego no cabe, lo que había ya se ha perdido.
+    const antes = opts.anade ? { texto: nodo.texto, kib: ocupa(nodo) } : { texto: "", kib: 0 };
+    if (!opts.anade) { delete nodo.binario; delete nodo.oculto; nodo.texto = ""; }
+    const sitio = libre(d, usuario);
+    nodo.texto = antes.texto + texto;
     nodo.fecha = fecha;
+    if (!enMemoria(ruta) && ocupa(nodo) - antes.kib > sitio) { nodo.texto = antes.texto; throw new ErrorFs("ENOSPC"); }
+    if (opts.anade) delete nodo.binario;
     return;
   }
   const padre = carpetaModificable(d, usuario, ruta);
-  padre.hijos[nombreDe(normaliza(ruta))] = { tipo: "archivo", dueno: usuario, grupo: grupoDe(d, usuario), modo: 0o644, fecha, texto };
+  const nuevo: Archivo = { tipo: "archivo", dueno: usuario, grupo: grupoDe(d, usuario), modo: 0o644, fecha, texto: "" }, sitio = libre(d, usuario);
+  padre.hijos[nombreDe(normaliza(ruta))] = nuevo;
   padre.fecha = fecha;
+  nuevo.texto = texto;
+  if (!enMemoria(ruta) && ocupa(nuevo) > sitio) { nuevo.texto = ""; throw new ErrorFs("ENOSPC"); }
 }
 
 export function creaCarpeta(d: Disco, usuario: string, ruta: string, fecha: number): void {
   const nombre = nombreDe(normaliza(ruta)), padre = carpetaPadre(d, usuario, ruta);
   if (!nombre || Object.hasOwn(padre.hijos, nombre)) throw new ErrorFs("EEXIST");
   if (!puede(d, usuario, padre, "w") || !puede(d, usuario, padre, "x")) throw new ErrorFs("EACCES");
+  exigeSitio(d, usuario, ruta, 4);
   padre.hijos[nombre] = { tipo: "carpeta", dueno: usuario, grupo: grupoDe(d, usuario), modo: 0o755, fecha, hijos: {} };
   padre.fecha = fecha;
 }
+
+/** La misma ruta, sin enlaces por el camino. */
+export const real = (d: Disco, usuario: string, ruta: string): string => une(resuelve(d, usuario, padreDe(normaliza(ruta))).ruta, nombreDe(normaliza(ruta)));
 
 /** En una carpeta con la marca t, como /tmp, cada uno solo puede quitar lo suyo. */
 export function quitable(usuario: string, padre: Carpeta, nodo: Nodo): void {
@@ -201,8 +270,9 @@ export function quitable(usuario: string, padre: Carpeta, nodo: Nodo): void {
 
 /** Coloca un nodo en una ruta, sustituyendo lo que hubiera. */
 export function coloca(d: Disco, usuario: string, ruta: string, nodo: Nodo, fecha: number): void {
-  const padre = carpetaModificable(d, usuario, ruta);
-  padre.hijos[nombreDe(normaliza(ruta))] = nodo;
+  const padre = carpetaModificable(d, usuario, ruta), nombre = nombreDe(normaliza(ruta)), ya = padre.hijos[nombre];
+  if (ya && ya !== nodo) desengancha(d, real(d, usuario, ruta), ya);
+  padre.hijos[nombre] = nodo;
   padre.fecha = fecha;
 }
 
@@ -220,6 +290,7 @@ export function borra(d: Disco, usuario: string, ruta: string, fecha: number): v
     Object.values(n.hijos).forEach(vacia);
   };
   vacia(nodo);
+  desengancha(d, real(d, usuario, ruta), nodo);
   delete padre.hijos[nombre];
   padre.fecha = fecha;
 }
@@ -229,7 +300,7 @@ export function duplica(d: Disco, usuario: string, n: Nodo, fecha: number, conse
   const base = conserva && usuario === "root"
     ? { dueno: n.dueno, grupo: n.grupo, modo: n.modo, fecha: n.fecha }
     : { dueno: usuario, grupo: grupoDe(d, usuario), modo: conserva ? n.modo : n.modo & ~0o022, fecha: conserva ? n.fecha : fecha };
-  if (n.tipo === "archivo") return { ...base, tipo: "archivo", texto: n.texto, ...(n.binario ? { binario: { ...n.binario } } : {}) };
+  if (n.tipo === "archivo") return { ...base, tipo: "archivo", texto: n.texto, ...(n.oculto ? { oculto: n.oculto } : {}), ...(n.binario ? { binario: { ...n.binario } } : {}) };
   if (n.tipo === "enlace") return { ...base, modo: 0o777, tipo: "enlace", destino: n.destino };
   return { ...base, tipo: "carpeta", hijos: Object.fromEntries(Object.entries(n.hijos).map(([k, h]) => [k, duplica(d, usuario, h, fecha, conserva)])) };
 }

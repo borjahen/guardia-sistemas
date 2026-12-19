@@ -1,6 +1,6 @@
 import { fechaLs, fechaStat } from "../maquina";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
-import { borra, bytesDe, coloca, comparaNombres, creaCarpeta, duplica, ErrorFs, escribe, existe, lista, modoTexto, nombreDe, normaliza, puede, quitable, recorre, resuelve, une, type Nodo } from "../vfs";
+import { borra, bytesDe, coloca, comparaNombres, creaCarpeta, duplica, ErrorFs, escribe, existe, libre, lista, modoTexto, nombreDe, normaliza, ocupa, puede, quitable, real, recorre, resuelve, siguenAbiertos, une, type Nodo } from "../vfs";
 
 export const ruta = (p: Proceso, r: string): string => normaliza(r, p.s.cwd);
 /** Ejecuta algo con cada argumento y escribe el fallo de cada uno sin parar los demás, como hacen los comandos reales. */
@@ -56,6 +56,11 @@ const ls: Comando = (p) => {
       p.err(`ls: no se puede abrir el directorio '${rotulo}': ${e.message}`);
       codigo = 2;
       return;
+    }
+    const n = resuelve(p.m, p.usuario, ruta(p, r)).nodo;
+    if (n.tipo === "carpeta" && n.peso && !Object.keys(n.hijos).length) {
+      if (conRotulo) return;
+      throw new NoSimulado(`«${rotulo}» es una carpeta del propio sistema (${legible(n.peso)}): este simulador cuenta lo que ocupa, pero no incluye lo que lleva dentro.`);
     }
     if (conRotulo) p.sal(`${rotulo}:`);
     const dentro = es.filter(([n]) => o.has("a") || o.has("A") || !n.startsWith("."));
@@ -142,6 +147,27 @@ const rm: Comando = (p) => {
     if (o.has("v")) p.sal(`'${x}' borrado`);
   }, (x, e) => `rm: no se puede borrar '${x}': ${e.message}`);
 };
+
+const UNIDADES: Record<string, number> = { "": 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, KB: 1000, MB: 1e6, GB: 1e9 };
+const truncate: Comando = (p) => {
+  const { o, resto } = opciones("truncate", p.args, "s:cr:o", { "--size": "s", "--no-create": "c" });
+  if (o.has("r") || o.has("o")) throw new NoSimulado("De truncate, este simulador incluye -s y -c.");
+  if (!o.has("s")) return faltan(p, "truncate", "debe especificar o bien «--size» o bien «--reference»");
+  if (!resto.length) return faltan(p, "truncate", "falta un archivo como argumento");
+  const t = o.get("s")!.match(/^([-+<>/%]?)(\d+)([KMG]B?)?$/);
+  if (!t) { p.err(`truncate: Número inválido: «${o.get("s")}»`); return 1; }
+  if (t[1]) throw new NoSimulado("De truncate -s, este simulador incluye un tamaño fijo, como 0 o 10M.");
+  const bytes = Number(t[2]) * UNIDADES[t[3] ?? ""]!;
+  return cadaUno(p, resto, (x) => {
+    const r = ruta(p, x);
+    if (!existe(p.m, p.usuario, r)) { if (o.has("c")) return; escribe(p.m, p.usuario, r, "", p.m.ahora); }
+    const n = resuelve(p.m, p.usuario, r).nodo;
+    if (n.tipo !== "archivo") throw new ErrorFs("EISDIR");
+    if (!puede(p.m, p.usuario, n, "w")) throw new ErrorFs("EACCES");
+    if (bytes) throw new NoSimulado("Dejar un archivo a medias con truncate existe en Linux, pero este simulador solo incluye vaciarlo: truncate -s 0.");
+    escribe(p.m, p.usuario, r, "", p.m.ahora);
+  }, (x, e) => `truncate: no se puede abrir '${x}' para escritura: ${e.message}`);
+};
 const enlaceRoto = (p: Proceso, r: string): boolean => { try { return resuelve(p.m, p.usuario, r, { sinSeguir: true }).nodo.tipo === "enlace"; } catch { return false; } };
 
 const rmdir: Comando = (p) => {
@@ -186,11 +212,23 @@ const cp: Comando = (p) => {
         // Al sobrescribir un archivo, el que ya estaba conserva su dueño y sus permisos.
         if (n.tipo === "archivo" && ya.tipo === "archivo") {
           escribe(p.m, p.usuario, d, n.texto, p.m.ahora);
+          const mas = ocupa(n) - ocupa(ya);
+          if (mas > libre(p.m, p.usuario)) { p.err(`cp: error al escribir en '${d}': No queda espacio en el dispositivo`); codigo = 1; continue; }
           if (n.binario) ya.binario = { ...n.binario };
+          if (n.oculto) ya.oculto = n.oculto;
           if (conserva && p.usuario === "root") Object.assign(ya, { dueno: n.dueno, grupo: n.grupo, modo: n.modo, fecha: n.fecha });
         } else if (n.tipo === "carpeta" && ya.tipo === "carpeta") mezcla(p, n, ya, conserva);
         else throw new ErrorFs(ya.tipo === "carpeta" ? "EISDIR" : "ENOTDIR");
-      } else coloca(p.m, p.usuario, d, duplica(p.m, p.usuario, n, p.m.ahora, conserva), p.m.ahora);
+      } else {
+        const copia = duplica(p.m, p.usuario, n, p.m.ahora, conserva), kib = [...recorre(copia, "")].reduce((t, [, x]) => t + ocupa(x), 0);
+        if (kib > libre(p.m, p.usuario)) {
+          if (copia.tipo === "archivo") { copia.texto = ""; delete copia.oculto; delete copia.binario; coloca(p.m, p.usuario, d, copia, p.m.ahora); }
+          p.err(`cp: error al escribir en '${d}': No queda espacio en el dispositivo`);
+          codigo = 1;
+          continue;
+        }
+        coloca(p.m, p.usuario, d, copia, p.m.ahora);
+      }
       if (o.has("v")) p.sal(`'${x}' -> '${d}'`);
     } catch (e) {
       if (!(e instanceof ErrorFs)) throw e;
@@ -232,7 +270,9 @@ const mv: Comando = (p) => {
       if (ya?.tipo === "carpeta" && n.tipo !== "carpeta") { p.err(`mv: no se puede sobrescribir el directorio '${d}' con '${x}', que no es un directorio`); codigo = 1; continue; }
       if (ya && ya.tipo !== "carpeta" && n.tipo === "carpeta") { p.err(`mv: no se puede sobrescribir '${d}', que no es un directorio, con el directorio '${x}'`); codigo = 1; continue; }
       if (ya?.tipo === "carpeta" && Object.keys(ya.hijos).length) { p.err(`mv: no se puede sobrescribir '${d}': El directorio no está vacío`); codigo = 1; continue; }
+      const desde = real(p.m, p.usuario, de);
       coloca(p.m, p.usuario, d, n, p.m.ahora);
+      siguenAbiertos(p.m, desde, real(p.m, p.usuario, d));
       if (padre.tipo === "carpeta") { delete padre.hijos[nombreDe(de)]; padre.fecha = p.m.ahora; }
       if (o.has("v")) p.sal(`renombrado '${x}' -> '${d}'`);
     } catch (e) {
@@ -299,21 +339,25 @@ const file: Comando = (p) => {
 };
 
 const du: Comando = (p) => {
-  const { o, resto } = opciones("du", p.args, "shacd:", { "--summarize": "s", "--human-readable": "h", "--max-depth": "d" });
+  const { o, resto } = opciones("du", p.args, "shacxd:", { "--summarize": "s", "--human-readable": "h", "--max-depth": "d", "--all": "a", "--total": "c", "--one-file-system": "x" });
   const fmt = (b: number): string => (o.has("h") ? legible(b).replace(/^(\d+)$/, "$1") : String(b / 1024));
+  let negado = false;
   const hondo = o.has("s") ? 0 : o.has("d") ? Number(o.get("d")) : Infinity;
-  return cadaUno(p, resto.length ? resto : ["."], (x) => {
+  let total = 0;
+  const codigo = cadaUno(p, resto.length ? resto : ["."], (x) => {
     const mide = (n: Nodo, r: string, nivel: number): number => {
       if (n.tipo === "enlace") return 0;
-      if (n.tipo === "archivo") { const t = Math.ceil(bytesDe(n) / 4096) * 4096; if (!nivel || (o.has("a") && nivel <= hondo)) p.sal(`${fmt(t)}\t${r}`); return t; }
-      let t = 4096;
-      if (!puede(p.m, p.usuario, n, "r") || !puede(p.m, p.usuario, n, "x")) p.err(`du: no se puede leer el directorio '${r}': Permiso denegado`);
+      if (n.tipo === "archivo") { const t = ocupa(n) * 1024; if (!nivel || (o.has("a") && nivel <= hondo)) p.sal(`${fmt(t)}\t${r}`); return t; }
+      let t = ocupa(n) * 1024;
+      if (!puede(p.m, p.usuario, n, "r") || !puede(p.m, p.usuario, n, "x")) { p.err(`du: no se puede leer el directorio '${r}': Permiso denegado`); negado = true; }
       else for (const [k, h] of Object.entries(n.hijos)) t += mide(h, une(r, k), nivel + 1);
       if (nivel <= hondo) p.sal(`${fmt(t)}\t${r}`);
       return t;
     };
-    mide(resuelve(p.m, p.usuario, ruta(p, x)).nodo, x, 0);
+    total += mide(resuelve(p.m, p.usuario, ruta(p, x)).nodo, x, 0);
   }, (x, e) => `du: no se puede acceder a '${x}': ${e.message}`);
+  if (o.has("c")) p.sal(`${fmt(total)}\ttotal`);
+  return codigo || (negado ? 1 : 0);
 };
 
 /* ---------- find ---------- */
@@ -407,7 +451,7 @@ export const registraLanzador = (f: typeof lanzador): void => { lanzador = f; };
 export const lanzaOtro = (p: Proceso, nombre: string, args: string[]): number => lanzador(p, nombre, args);
 
 export const ARCHIVOS: Record<string, Comando> = {
-  ls, cd, mkdir, touch, rm, rmdir, cp, mv, ln, stat, file, du, find,
+  truncate, ls, cd, mkdir, touch, rm, rmdir, cp, mv, ln, stat, file, du, find,
   ll: (p) => ls({ ...p, args: ["-alF", ...p.args] }),
   pwd: (p) => p.sal(p.s.cwd),
 };

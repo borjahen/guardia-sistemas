@@ -298,7 +298,7 @@ describe("arreglos de la revisión", () => {
     expect(sh("cat /etc/shadow")).toContain("Permiso denegado");
     expect(sh("sudo cat /etc/shadow")).toContain("root:");
   });
-  it.each(["kill 1", "sudo kill 811", "fgrep a b", "command -v php", "sudoedit /etc/hosts", "pstree", "xz a", "shopt", "[ -f x ]", "sudo !!", "!!", "!$", 'echo "!!"', "printf x", "nginx -V"])("«%s» existe en Linux: se dice que no está incluido (C-08, X-43, X-44)", (l) => {
+  it.each(["sudo kill 1", "sudo kill 811", "fgrep a b", "command -v php", "sudoedit /etc/hosts", "pstree", "xz a", "shopt", "[ -f x ]", "sudo !!", "!!", "!$", 'echo "!!"', "printf x", "nginx -V"])("«%s» existe en Linux: se dice que no está incluido (C-08, X-43, X-44)", (l) => {
     const t = monta();
     expect(t.todo(l).trozos.map((x) => x.canal)).toContain("sim");
     expect(t.sh(l)).not.toContain("orden no encontrada");

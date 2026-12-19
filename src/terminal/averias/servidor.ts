@@ -1,6 +1,7 @@
+import { dnsSano } from "../dns";
 import type { Maquina, Servicio } from "../maquina";
 import { analizaConfiguracion } from "../nginx";
-import { ponSocketPhp, puertosAbiertos } from "../servicios";
+import { abreLosSuyos, activo, ponSocketPhp, puertosAbiertos } from "../servicios";
 import { resuelve, type Archivo, type Carpeta, type Nodo } from "../vfs";
 
 /** El servidor de las averías: un Ubuntu 24.04 con nginx, PHP y MySQL que aloja tres WordPress de clientes. */
@@ -11,6 +12,9 @@ type Opc = { dueno?: string; grupo?: string; modo?: number; fecha?: number };
 
 export const arch = (texto: string, o: Opc = {}): Archivo => ({ tipo: "archivo", texto, dueno: o.dueno ?? "root", grupo: o.grupo ?? o.dueno ?? "root", modo: o.modo ?? 0o644, fecha: o.fecha ?? VIEJA });
 const dir = (hijos: Record<string, Nodo> = {}, o: Opc = {}): Carpeta => ({ tipo: "carpeta", hijos, dueno: o.dueno ?? "root", grupo: o.grupo ?? o.dueno ?? "root", modo: o.modo ?? 0o755, fecha: o.fecha ?? VIEJA });
+/** Carpeta propia del sistema: cuenta lo que ocupa, pero no se enseña lo que lleva dentro. */
+const delSistema = (mib: number, o: Opc = {}): Carpeta => ({ ...dir({}, o), peso: mib * 1024 ** 2 });
+const bulto = (clase: string, mib: number, o: Opc = {}): Archivo => ({ ...arch("", o), binario: { clase, bytes: Math.round(mib * 1024 ** 2) } });
 const enlace = (destino: string): Nodo => ({ tipo: "enlace", destino, dueno: "root", grupo: "root", modo: 0o777, fecha: VIEJA });
 const jpeg = (kb: number): Archivo => ({ ...arch(""), binario: { clase: "JPEG image data, JFIF standard 1.01, baseline, precision 8, 1600x1067, components 3", bytes: kb * 1024 } });
 
@@ -190,18 +194,19 @@ const servicio = (descripcion: string, documentacion: string[], memoria: string,
 });
 
 /** Ejecutables de los comandos que se pueden usar, para que `which` y `ls` cuenten lo mismo. */
-const EN_BIN = "bash cat chgrp chmod chown cp curl cut date df diff du file find free grep groups head hostname id journalctl less ln ls man mkdir more mv nano pgrep php php8.3 ps rm rmdir sed sort ss stat sudo systemctl tail tee touch uniq uptime vi vim wc which whoami".split(" ");
+const EN_BIN = "bash cat chgrp chmod chown cp curl cut date df diff dig du file find free grep groups head host hostname id ip journalctl kill less ln ls lsof man mkdir more mv nano nslookup pgrep php php8.3 ps pkill rm rmdir sed sh sort ss stat sudo systemctl tail tee touch truncate uniq uptime vi vim wc which whoami".split(" ");
 const programas = (nombres: string[]): Record<string, Nodo> => Object.fromEntries(nombres.map((n) => [n, { ...arch("", { modo: 0o755 }), binario: { clase: "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked", bytes: 142_144 } }]));
 
 const sistema = (webs: Web[]): Carpeta => dir({
-  bin: enlace("usr/bin"), sbin: enlace("usr/sbin"), boot: dir(), opt: dir(), srv: dir(),
+  bin: enlace("usr/bin"), sbin: enlace("usr/sbin"), boot: delSistema(214), opt: dir(), srv: dir(),
+  "swap.img": bulto("Linux swap file, 4k page size, little endian, version 1, size 524287 pages, 0 bad pages, no label, UUID=00000000-0000-0000-0000-000000000000", 2048, { modo: 0o600 }),
   dev: dir({ null: arch("", { modo: 0o666 }) }),
   etc: dir({
     hostname: arch("srv01\n"),
     hosts: arch(`127.0.0.1 localhost\n127.0.1.1 srv01\n\n# Webs de clientes, para poder probarlas desde aquí\n${webs.map((w) => `127.0.0.1 ${w.dominio} www.${w.dominio}`).join("\n")}\n`),
     "os-release": arch('PRETTY_NAME="Ubuntu 24.04.4 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04.4 LTS (Noble Numbat)"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\n'),
     passwd: arch("root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\nmysql:x:110:113:MySQL Server,,,:/nonexistent:/bin/false\nadmin:x:1000:1000:Administrador:/home/admin:/bin/bash\n"),
-    group: arch("root:x:0:\nadm:x:4:syslog,admin\nsudo:x:27:admin\nshadow:x:42:\nwww-data:x:33:\nmysql:x:113:\nadmin:x:1000:\nnogroup:x:65534:\n"),
+    group: arch("root:x:0:\nadm:x:4:syslog,admin\nsudo:x:27:admin\nshadow:x:42:\nsystemd-journal:x:999:\nwww-data:x:33:\nmysql:x:113:\nadmin:x:1000:\nnogroup:x:65534:\n"),
     shadow: arch("root:*:20400:0:99999:7:::\nadmin:(hash simulado):20400:0:99999:7:::\n", { grupo: "shadow", modo: 0o640 }),
     letsencrypt: dir({ live: dir(Object.fromEntries(webs.map((w) => [w.dominio, certificado()])), { modo: 0o700 }) }),
     nginx: dir({
@@ -225,11 +230,21 @@ const sistema = (webs: Web[]): Carpeta => dir({
   }, { dueno: "admin", modo: 0o750 }) }),
   root: dir({}, { modo: 0o700 }), tmp: dir({}, { modo: 0o1777 }),
   run: dir({ php: dir({}, { dueno: "www-data" }) }),
-  usr: dir({ bin: dir(programas(EN_BIN)), sbin: dir(programas(["nginx", "php-fpm8.3", "sshd", "mysqld", "cron"])), share: dir({ nginx: dir({ html: dir({ "index.html": arch("<h1>Welcome to nginx!</h1>\n") }) }) }) }),
+  usr: dir({ bin: dir(programas(EN_BIN)), lib: delSistema(3480), sbin: dir(programas(["nginx", "php-fpm8.3", "reboot", "shutdown", "sshd", "mysqld", "cron"])), share: dir({ nginx: dir({ html: dir({ "index.html": arch("<h1>Welcome to nginx!</h1>\n") }) }) }) }),
   var: dir({
     backups: dir({ webs: dir(Object.fromEntries(webs.map((w) => [w.dominio, dir({ "2026-12-17": copia(w) })]))) }),
-    lib: dir(),
+    cache: dir({ apt: delSistema(486) }),
+    lib: dir({
+      apt: delSistema(238), dpkg: delSistema(47), snapd: delSistema(1310),
+      mysql: deUsuario(dir({
+        "#innodb_redo": delSistema(100), "binlog.000031": bulto("MySQL replication log, server id 1 MySQL V5+, server version 8.0.46", 64, { modo: 0o640 }), ibdata1: bulto("data", 12, { modo: 0o640 }),
+        ...Object.fromEntries(webs.map((w) => [w.base, dir({ "wp_options.ibd": bulto("data", 1.2, { modo: 0o640 }), "wp_posts.ibd": bulto("data", 22, { modo: 0o640 }), "wp_users.ibd": bulto("data", 0.2, { modo: 0o640 }) }, { modo: 0o750 })])),
+      }, { modo: 0o700 }), "mysql"),
+      nginx: dir({ body: dir({}, { dueno: "www-data", grupo: "root", modo: 0o700 }), fastcgi: dir({}, { dueno: "www-data", grupo: "root", modo: 0o700 }) }),
+    }),
     log: dir({
+      journal: delSistema(392, { grupo: "systemd-journal" }),
+      mysql: dir({ "error.log": arch("2026-12-06T04:12:19.604118Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.0.46-0ubuntu0.24.04.6'  socket: '/var/run/mysqld/mysqld.sock'  port: 3306  (Ubuntu).\n", { dueno: "mysql", grupo: "adm", modo: 0o640 }) }, { dueno: "mysql", grupo: "adm", modo: 0o750 }),
       syslog: arch("", { grupo: "adm", modo: 0o640 }),
       "php8.3-fpm.log": arch("[06-Dec-2026 04:12:11] NOTICE: fpm is running, pid 742\n[06-Dec-2026 04:12:11] NOTICE: ready to handle connections\n", { modo: 0o600 }),
       nginx: dir({
@@ -253,7 +268,7 @@ export function servidorSano(): Maquina {
       mysql: { uid: 110, gid: 113, grupos: ["mysql"], casa: "/nonexistent", shell: "/bin/false" },
       nobody: { uid: 65534, gid: 65534, grupos: ["nogroup"], casa: "/nonexistent", shell: "/usr/sbin/nologin" },
     },
-    grupos: { root: 0, adm: 4, sudo: 27, shadow: 42, "www-data": 33, mysql: 113, admin: 1000, nogroup: 65534 },
+    grupos: { root: 0, adm: 4, "systemd-journal": 999, sudo: 27, shadow: 42, "www-data": 33, mysql: 113, admin: 1000, nogroup: 65534 },
     servicios: {
       nginx: servicio("A high performance web server and a reverse proxy server", ["man:nginx(8)"], "9.8M", 811, [["root", "nginx: master process /usr/sbin/nginx -g daemon on; master_process on;"], ["www-data", "nginx: worker process"], ["www-data", "nginx: worker process"]]),
       "php8.3-fpm": servicio("The PHP 8.3 FastCGI Process Manager", ["man:php-fpm8.3(8)"], "61.3M", 742, [["root", "php-fpm: master process (/etc/php/8.3/fpm/php-fpm.conf)"], ["www-data", "php-fpm: pool www"], ["www-data", "php-fpm: pool www"]]),
@@ -266,8 +281,11 @@ export function servidorSano(): Maquina {
     nginxCargado: [],
     temas: Object.fromEntries(webs.map((w) => [`/var/www/${w.dominio}`, w.tema])),
     raiz: sistema(webs),
+    disco: { total: 41_152_736, reservado: 1_306_848 },
+    dns: dnsSano(webs.map((w) => w.dominio)),
   };
   ponSocketPhp(m);
+  for (const u of ["nginx", "php8.3-fpm", "mysql"]) abreLosSuyos(m, u);
   m.nginxCargado = analizaConfiguracion(m, "root");
   if (!puertosAbiertos(m).length) throw new Error("El servidor de partida no arranca");
   return m;
@@ -286,7 +304,22 @@ export function archivoEn(m: Maquina, ruta: string): Archivo {
  * lo que el jugador ha cambiado.
  */
 export function ponAlDia(m: Maquina): Maquina {
-  if (m.grupos.shadow !== undefined) return m;
+  if (m.grupos.shadow === undefined) ponAlDia1(m);
+  if (!m.disco) ponAlDia2(m);
+  return m;
+}
+/** Segunda versión: el disco tiene un tamaño, los servicios tienen archivos abiertos y hay DNS. */
+function ponAlDia2(m: Maquina): void {
+  const sano = servidorSano();
+  m.grupos["systemd-journal"] = 999;
+  for (const r of ["/", "/usr", "/usr/bin", "/usr/sbin", "/var", "/var/lib", "/var/log"]) {
+    try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos = { ...b.hijos, ...a.hijos }; } catch { /* el jugador la había quitado */ }
+  }
+  for (const r of ["/boot", "/tmp"]) try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") { if (b.peso) a.peso = b.peso; if (r === "/tmp" && a.modo === 0o777) a.modo = b.modo; } } catch { /* ya no está */ }
+  Object.assign(m, { disco: sano.disco, dns: sano.dns, abiertos: [], borrados: [], sueltos: [] });
+  for (const u of ["nginx", "php8.3-fpm", "mysql"]) if (activo(m, u)) abreLosSuyos(m, u);
+}
+function ponAlDia1(m: Maquina): void {
   const sano = servidorSano();
   m.grupos.shadow = 42;
   m.servicios["ssh.socket"] = sano.servicios["ssh.socket"]!;
@@ -304,5 +337,4 @@ export function ponAlDia(m: Maquina): Maquina {
     try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos["class-wp-hook.php"] = b.hijos["class-wp-hook.php"]!; } catch { /* ya no está la carpeta */ }
   }
   if (m.servicios["php8.3-fpm"]?.estado === "active") ponSocketPhp(m);
-  return m;
 }

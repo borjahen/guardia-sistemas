@@ -209,4 +209,25 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     ejemplo: [["echo $PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"], ["which php", "/usr/bin/php"]],
     mirar: "PATH es una variable: un nombre que guarda un texto, como $titulo en PHP. Para ver su contenido se le pone $ delante. Tu carpeta actual no está en la lista: por eso un script de ahí se lanza con ./ delante.",
   },
+  "op:502": {
+    titulo: "Leer un error 502",
+    hace: "502 significa «Bad Gateway»: puerta de enlace mala. Quien contesta es nginx, y dice que ha pedido la página a otro programa y no ha recibido respuesta. nginx está bien; lo que falla es lo de detrás.",
+    trabajo: "Te ahorra buscar donde no es. Con un 500, PHP ha arrancado y se ha roto con tu código. Con un 502, PHP ni siquiera ha contestado: da igual lo que haya en functions.php.",
+    ejemplo: [["curl -I https://panaderia-sol.es", "HTTP/1.1 502 Bad Gateway\nServer: nginx/1.24.0 (Ubuntu)"]],
+    mirar: "Quién contesta y con qué número. Si no contesta nadie («Couldn't connect»), el parado es nginx. 502 es que falta el de detrás, y 504, que está pero tarda demasiado.",
+  },
+  "op:socket": {
+    titulo: "Un socket: cómo se hablan dos programas",
+    hace: "Es un archivo especial que sirve de ventanilla: un programa escucha en él y otro le habla. No guarda datos. Lo crea el que escucha al arrancar y lo quita al pararse.",
+    trabajo: "nginx no sabe ejecutar PHP. Cuando llega una visita a un .php, se la pasa a PHP-FPM, el programa que ejecuta tu WordPress, por el socket /run/php/php8.3-fpm.sock.",
+    ejemplo: [["ls -l /run/php/", "total 0\nsrw-rw---- 1 www-data www-data 0 dic 18 08:01 php8.3-fpm.sock"]],
+    mirar: "La s del principio dice que es un socket. Si el archivo no está, el programa que lo crea no está en marcha. En el log de nginx se lee así: «connect() to unix:/run/php/php8.3-fpm.sock failed».",
+  },
+  "op:arranque": {
+    titulo: "start y enable: ahora o siempre",
+    hace: "Son dos cosas distintas. start arranca un servicio ahora mismo. enable lo apunta para que arranque solo cada vez que se encienda el servidor, pero no lo arranca en este momento.",
+    trabajo: "El fallo típico es arrancar algo a mano, ver que funciona y olvidarse. Meses después alguien reinicia el servidor por una actualización y todo lo que no estaba en enable se queda parado.",
+    ejemplo: [["systemctl is-active mysql", "active"], ["systemctl is-enabled mysql", "disabled"]],
+    mirar: "Este MySQL funciona, pero no volverá tras un reinicio. Sus contrarios son stop y disable. «enable --now» hace las dos cosas de una vez.",
+  },
 };
