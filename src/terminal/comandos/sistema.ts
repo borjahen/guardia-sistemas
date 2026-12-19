@@ -20,6 +20,7 @@ function estado(p: Proceso, u: string): number {
   const l = [`${marca} ${u}.service - ${s.descripcion}`, `     Loaded: loaded (/usr/lib/systemd/system/${u}.service; ${s.habilitado ? "enabled" : "disabled"}; preset: enabled)`];
   const hace = `since ${fechaSystemd(s.desde)}; ${haceCuanto(m.ahora - s.desde)}`;
   l.push(`     Active: ${vivo ? "active (running)" : s.estado === "failed" ? "failed (Result: exit-code)" : "inactive (dead)"} ${hace}`);
+  if (s.porSocket) l.push(`TriggeredBy: ● ${s.porSocket}`);
   s.documentacion.forEach((d, i) => l.push(`${i ? "             " : "       Docs: "}${d}`));
   if (s.estado === "failed") l.push(`    Process: ${s.pidFallo} ExecStartPre=${ordenPrevia(u)} (code=exited, status=1/FAILURE)`, "        CPU: 12ms");
   if (vivo) {

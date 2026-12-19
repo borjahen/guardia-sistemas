@@ -24,6 +24,8 @@ export interface Servicio {
   procesos: { pid: number; usuario: string; orden: string }[];
   puertos: { puerto: number; direccion: string; nombre: string }[];
   memoria: string;
+  /** Unidad .socket que lo arranca con la primera conexión, como SSH en Ubuntu 24.04. */
+  porSocket?: string;
   /** PID del último intento de arranque que falló. */
   pidFallo?: number;
   duracion?: number;

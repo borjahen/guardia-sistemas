@@ -12,13 +12,13 @@ npm run build
 npm run preview
 ```
 
-Abre la dirección que aparece en la terminal. Para desarrollar, `npm run dev`.
+Abre http://localhost:4173. Para desarrollar, `npm run dev`.
 
 ## Comprobaciones
 
 ```sh
 npm run verificar   # tipos, tests y build
-npm run e2e         # recorrido en Chrome sobre la build, en tamaño PC y móvil
+npm run e2e         # recorrido en Chrome (tiene que estar instalado) sobre la build, en tamaño PC y móvil
 ```
 
 ## Cómo está organizado

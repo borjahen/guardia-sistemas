@@ -254,7 +254,7 @@ export function servidorSano(): Maquina {
       nginx: servicio("A high performance web server and a reverse proxy server", ["man:nginx(8)"], "9.8M", 811, [["root", "nginx: master process /usr/sbin/nginx -g daemon on; master_process on;"], ["www-data", "nginx: worker process"], ["www-data", "nginx: worker process"]]),
       "php8.3-fpm": servicio("The PHP 8.3 FastCGI Process Manager", ["man:php-fpm8.3(8)"], "61.3M", 742, [["root", "php-fpm: master process (/etc/php/8.3/fpm/php-fpm.conf)"], ["www-data", "php-fpm: pool www"], ["www-data", "php-fpm: pool www"]]),
       mysql: servicio("MySQL Community Server", ["man:mysqld(8)", "http://dev.mysql.com/doc/refman/en/using-systemd.html"], "412.6M", 903, [["mysql", "/usr/sbin/mysqld"]], [{ puerto: 3306, direccion: "127.0.0.1", nombre: "mysqld" }]),
-      ssh: servicio("OpenBSD Secure Shell server", ["man:sshd(8)", "man:sshd_config(5)"], "4.1M", 702, [["root", "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"]], [{ puerto: 22, direccion: "0.0.0.0", nombre: "sshd" }]),
+      ssh: { ...servicio("OpenBSD Secure Shell server", ["man:sshd(8)", "man:sshd_config(5)"], "4.1M", 702, [["root", "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"]], [{ puerto: 22, direccion: "0.0.0.0", nombre: "sshd" }]), habilitado: false, porSocket: "ssh.socket" },
       cron: servicio("Regular background program processing daemon", ["man:cron(8)"], "1.2M", 655, [["root", "/usr/sbin/cron -f -P"]]),
     },
     journal: [],
