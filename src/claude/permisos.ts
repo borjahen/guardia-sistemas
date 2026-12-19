@@ -1,11 +1,13 @@
 /**
- * Lo que la página de Claude ofrece en window.claude, con la misma forma que usa el juego original: use("sample"),
- * use("user") y use("db"). Cualquiera puede faltar, venir a null o fallar más tarde, al usarla.
+ * Lo que la página de Claude ofrece en window.claude, reducido a lo que usa el juego. El resumen de la documentación,
+ * con los códigos de error y los límites, está en INTERFAZ.md. Cualquier función puede faltar, venir a null (a veces
+ * después de un minuto) o fallar más tarde, al usarla.
  */
-export type Sample = (texto: string, opciones?: { modelTier?: string }) => Promise<{ text?: string } | string>;
-interface Usuario { id: () => Promise<string | null> | string | null }
-interface Foto { exists: boolean; data: () => unknown; metadata?: { fromCache?: boolean } }
-export interface Documento { set: (v: unknown) => Promise<unknown>; onSnapshot: (bien: (s: Foto) => void, mal: (e: unknown) => void) => unknown }
+export interface OpcionesSample { modelTier?: "default" | "complex" | "quick"; cache?: boolean; signal?: AbortSignal; onText?: (u: { text: string; delta: string }) => void }
+export type Sample = (texto: string, opciones?: OpcionesSample) => Promise<{ text: string; truncated: boolean }>;
+interface Usuario { id: () => Promise<string | null> }
+export interface Foto { exists: boolean; data: () => unknown; metadata: { fromCache: boolean; hasPendingWrites: boolean } }
+export interface Documento { set: (v: Record<string, unknown>) => Promise<void>; onSnapshot: (bien: (s: Foto) => void, mal: (e: unknown) => void) => () => void }
 interface Base { doc: (ruta: string) => Documento }
 
 async function usa<T>(nombre: string): Promise<T | null> {
@@ -19,5 +21,3 @@ export async function pideDocumento(): Promise<Documento | null> {
   try { const id = await u.id(); return id ? d.doc(`data/users/${id}/guardia-terminal`) : null; } catch { return null; }
 }
 export const codigoDe = (e: unknown): string => (e && typeof e === "object" && "code" in e ? String(e.code) : "");
-/** Errores después de los que no sirve de nada insistir: la función no está en esta vista. */
-export const SIN_FUNCION = new Set(["capability_disabled", "capability_removed", "revoked"]);

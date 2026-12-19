@@ -26,6 +26,7 @@
 .fallo{background:#3a3415;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px}
 .fallo .btn{align-self:flex-start}
 .chtrab{display:flex;gap:12px;align-items:center;justify-content:space-between;color:var(--ok)}
+.chtrab .btn{flex:none}
 .chtrab span::before{content:"";display:inline-block;width:10px;height:10px;margin-right:10px;border-radius:50%;background:var(--ok);animation:blink 1s steps(2) infinite}
 .chata{display:flex;flex-wrap:wrap;gap:8px;padding:8px 16px 0}
 .chata button{min-height:44px;padding:6px 12px;border-radius:22px;border:1px solid var(--line);background:transparent;font:600 14px var(--fd)}

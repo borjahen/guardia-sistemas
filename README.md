@@ -46,7 +46,7 @@ Cada cambio que llega a `main` pasa por GitHub Actions (`.github/workflows/publi
 - `src/motor/`: progreso, repaso espaciado, rondas, subredes y desglose de comandos. No toca la página.
 - `src/terminal/`: el servidor simulado (disco con permisos y tamaño, shell, servicios, nginx, PHP, DNS) y las averías, en `averias/`. Tampoco toca la página.
 - `src/pantallas/`: lo que se ve y los eventos.
-- `src/claude/`: lo que solo tiene la edición de Claude. Cuelga de `__CLAUDE__`, que en la web es `false` y lo borra al compilar.
+- `src/claude/`: lo que solo tiene la edición de Claude. La interfaz que usa, con sus límites, está en [`INTERFAZ.md`](src/claude/INTERFAZ.md). Cuelga de `__CLAUDE__`, que en la web es `false` y lo borra al compilar.
 - `public/datos/`: extractos de las páginas man y ejemplos de tldr-pages.
 - `pruebas/`: tests del contenido y del motor; `pruebas/e2e/`, recorrido en navegador.
 - `original/`: el juego de partida, sin cambios, como referencia.

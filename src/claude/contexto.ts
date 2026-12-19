@@ -152,7 +152,8 @@ const limpia = (t: string): string => t.replace(/<(?=\s*\/?\s*(?:pantalla|soluci
 const MAX_CHARLA = 6, MAX_PREGUNTA = 1000;
 
 export function montaPregunta(c: Contexto, charla: readonly Turno[], pregunta: string): string {
-  const antes = charla.slice(-MAX_CHARLA).map((t) => `${t.quien === "claude" ? "Tú" : "Jugador"}: ${corta(t.texto, 900)}`).join("\n");
+  // Lo último va más entero, por si tiene que seguir una respuesta a medias.
+  const antes = charla.slice(-MAX_CHARLA).map((t, i, ts) => `${t.quien === "claude" ? "Tú" : "Jugador"}: ${corta(t.texto, i === ts.length - 1 ? 2000 : 900)}`).join("\n");
   const bloque = (n: string, t: string): string => (t ? `\n\n<${n}>\n${limpia(t)}\n</${n}>` : "");
   return `${NORMAS}\n${c.secreto ? CON_SECRETO : RESUELTO}\n${DATOS}${bloque("pantalla", corta(c.pantalla, 6000))}${bloque("solucion", corta(c.secreto, 4500))}${bloque("conversacion", antes)}${bloque("pregunta", pregunta.slice(0, MAX_PREGUNTA))}\n\nContesta ahora a la última pregunta del jugador.`;
 }

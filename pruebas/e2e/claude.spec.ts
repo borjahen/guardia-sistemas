@@ -4,7 +4,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 /**
  * La edición de Claude, abierta como un solo archivo con una política como la de los artefactos: nada de peticiones,
- * y todo lo que necesita, dentro. window.claude es de mentira. Antes: npm run build:claude.
+ * y todo lo que necesita, dentro. window.claude es de mentira y se porta como dice src/claude/INTERFAZ.md. Antes: npm run build:claude.
  */
 const ARCHIVO = "dist-claude/guardia-de-sistemas.html", DIR = "https://artefacto.example/";
 const CAPTURAS = process.env.CAPTURAS;
@@ -35,21 +35,35 @@ async function abre(ctx: BrowserContext, o: Montaje = {}): Promise<Page> {
     await page.addInitScript(({ conCuenta, permisos, falla }) => {
       const w = window as any;
       w.__pedidos = [];
-      // Cómo contesta: lo cambia cada prueba. «cuelga» no contesta nunca.
+      // Cómo contesta: lo cambia cada prueba. «cuelga» no acaba hasta que se llama a __acaba; «llega» es lo que sale antes.
       w.__como = { texto: "Es un **lector**: se sale con `q`.\n- Uno\n- Dos" };
-      const sample = (texto: string, opciones: unknown) => {
-        w.__pedidos.push({ texto, opciones });
+      w.__paradas = 0;
+      const sample = (texto: string, opciones: any = {}) => {
+        w.__pedidos.push({ texto, opciones: { modelTier: opciones.modelTier, cache: opciones.cache, conSenal: opciones.signal instanceof AbortSignal } });
         const c = w.__como;
-        return new Promise((ok, no) => { if (c.cuelga) { w.__suelta = () => ok({ text: "tarde" }); return; } setTimeout(() => (c.code ? no({ code: c.code }) : ok({ text: c.texto })), 60); });
+        return new Promise((ok, no) => {
+          let antes = "", hecho = false;
+          const dice = (t: string): void => { if (hecho || !t.trim()) return; const delta = t.slice(antes.length); antes = t; if (delta) opciones.onText?.({ text: t, delta }); };
+          const falla = (code: string, mas = {}): void => { if (hecho) return; hecho = true; no({ code, message: "para quien programa", ...(antes && code !== "refused" ? { text: antes } : {}), ...mas }); };
+          const acaba = (t: string): void => { if (hecho) return; if (!t.trim()) { falla("empty_completion"); return; } dice(t); hecho = true; ok({ text: t, truncated: !!c.cortada, modelTierApplied: "default" }); };
+          opciones.signal?.addEventListener("abort", () => { if (!hecho) w.__paradas++; falla("cancelled"); });
+          w.__dice = dice;
+          w.__acaba = acaba;
+          setTimeout(() => { if (c.llega) dice(c.llega); if (c.cuelga) return; if (c.code) falla(c.code, c.mas); else acaba(c.texto); }, 60);
+        });
       };
-      const doc = (r: string) => ({
-        set: (v: unknown) => (falla ? Promise.reject({ code: falla }) : w.__pon(r, v)),
-        onSnapshot: (bien: (s: unknown) => void) => {
-          const foto = (v: unknown) => bien({ exists: !!v, data: () => v, metadata: { fromCache: false } });
-          w.__llega = (x: string, v: unknown) => { if (x === r) foto(v); };
-          void w.__lee(r).then(foto);
-        },
-      });
+      const doc = (r: string) => {
+        if (r.split("/").length % 2) throw new TypeError("una ruta de documento tiene un número par de partes");
+        return {
+          set: async (v: unknown) => { if (falla) throw { code: falla, message: "" }; if (new TextEncoder().encode(JSON.stringify(v)).length > 262144) throw { code: "invalid_argument", message: "" }; await w.__pon(r, v); },
+          onSnapshot: (bien: (s: unknown) => void) => {
+            const foto = (v: unknown) => bien(Object.freeze({ id: r.split("/").at(-1), exists: !!v, data: () => (v ? Object.freeze(v) : undefined), metadata: { fromCache: false, hasPendingWrites: false } }));
+            w.__llega = (x: string, v: unknown) => { if (x === r) foto(v); };
+            void w.__lee(r).then(foto);
+            return () => {};
+          },
+        };
+      };
       const hay: Record<string, unknown> = { sample, ...(conCuenta ? { user: { id: async () => "u1" }, db: { doc } } : {}) };
       w.claude = { use: async (n: string) => (permisos && !permisos.includes(n) ? null : (hay[n] ?? null)) };
     }, { conCuenta: !!cuenta, permisos: o.permisos, falla: o.sinCuenta });
@@ -78,6 +92,8 @@ async function pregunta(page: Page, boton: string, que: string): Promise<string>
   expect(t).toHaveLength(antes + 1);
   return t.at(-1)!.texto;
 }
+/** El botón no se encoge por largo que sea el aviso de al lado. */
+const cancelarEntero = async (page: Page): Promise<void> => expect(await page.locator("#chCan").evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);
 const cierraChat = async (page: Page): Promise<void> => { await page.locator("#chX").click(); await expect(chat(page)).toBeHidden(); };
 /** Entra en una lección y salta las tarjetas hasta el primer reto. */
 async function hastaElReto(page: Page): Promise<void> {
@@ -226,30 +242,113 @@ test("en el simulacro no aparece hasta terminar; después, en cada pregunta del 
   expect(t).toContain("YA CORREGIDO");
 });
 
-test("cancelar, y cada error en una frase", async ({ context }) => {
+/** Abre el chat en una tarjeta y envía una pregunta, sin esperar la respuesta. */
+async function envia(page: Page, que = "¿Qué es esto?"): Promise<void> {
+  if (!(await chat(page).isVisible())) await page.locator("#play > .pbar .preg").click();
+  await page.locator("#chTxt").fill(que);
+  await page.locator("#chEnv").click();
+}
+const ventana = (page: Page, f: string, t?: string): Promise<void> => page.evaluate(([g, x]) => { (window as any)[g!](x); }, [f, t]);
+
+test("la respuesta se ve según llega, se anuncia una vez y cancelar la para de verdad", async ({ context }) => {
   const page = await abre(context);
   await leccion(page, "lx", "lx1");
   await contesta(page, { cuelga: true });
-  await page.locator("#play > .pbar .preg").click();
-  await page.locator("#chTxt").fill("¿Qué es esto?");
-  await page.locator("#chEnv").click();
-  await expect(page.locator("#chTrab")).toContainText("Claude está escribiendo");
+  await envia(page);
+  await expect(page.locator("#chTrab")).toContainText("Si se abre una ventana para darle permiso");
   await expect(page.locator("#chEnv")).toBeDisabled();
+  await cancelarEntero(page);
   await foto(page, "esperando");
+  // Cancelar antes de que llegue nada: la pregunta vuelve al cuadro.
   await page.locator("#chCan").click();
   await expect(page.locator("#chTrab")).toBeHidden();
   await expect(page.locator("#chTxt")).toHaveValue("¿Qué es esto?");
-  // Lo que llega tarde se tira.
-  await page.evaluate(() => (window as any).__suelta());
-  await page.waitForTimeout(150);
   await expect(page.locator("#chLog .bu")).toHaveCount(0);
-  const casos: [object, RegExp, boolean][] = [[{ code: "not_granted" }, /no tiene permiso/, true], [{ code: "rate_limited" }, /límite de uso/, false], [{ code: "network_error" }, /No hay conexión/, true], [{ texto: " " }, /no ha contestado nada/, true], [{ code: "raro" }, /No he podido/, true]];
+  expect(await page.evaluate(() => (window as any).__paradas)).toBe(1);
+  expect((await pedidos(page))[0]!.opciones).toEqual({ modelTier: "default", cache: false, conSenal: true });
+  await envia(page);
+  await page.waitForTimeout(100);
+  await ventana(page, "__dice", "Es un **lec");
+  const b = page.locator("#chLog .bu.claude");
+  await expect(b).toHaveText("Es un **lec");
+  await expect(b).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator("#chTrab")).toContainText("Claude está escribiendo");
+  await ventana(page, "__dice", "Es un **lector** con `q`.\n\n- Uno");
+  await expect(b.locator("strong")).toHaveText("lector");
+  await expect(b.locator("li")).toHaveCount(1);
+  await foto(page, "llegando");
+  expect(await page.locator("#anuncio").textContent(), "no se lee a trozos").not.toContain("lector");
+  const largo = `Es un **lector** con \`q\`.\n\n${Array.from({ length: 60 }, (_, i) => `- Línea ${i}`).join("\n")}`;
+  await ventana(page, "__dice", largo);
+  // Se queda a la vista el principio; si el jugador se mueve, no se le devuelve.
+  const arriba = (): Promise<number> => page.locator("#chCuerpo").evaluate((l) => l.scrollTop);
+  await expect(b.locator("li").first()).toBeInViewport();
+  await page.locator("#chCuerpo").evaluate((l) => { l.scrollTop += 300; });
+  const sitio = await arriba();
+  await ventana(page, "__dice", `${largo}\n- Otra`);
+  expect(await arriba()).toBe(sitio);
+  await ventana(page, "__acaba", `${largo}\n- Otra\n- Final`);
+  await expect(page.locator("#chTrab")).toBeHidden();
+  await expect(b).not.toHaveAttribute("aria-busy", "true");
+  await expect(b.locator("li").last()).toHaveText("Final");
+  expect(await arriba()).toBe(sitio);
+  await expect(page.locator("#anuncio")).toContainText("Claude: Es un **lector**");
+  // Cancelar a mitad: lo que había llegado se queda y se puede pedir que siga.
+  await envia(page, "¿Y luego?");
+  await expect(page.locator("#chTrab")).toContainText("Esperando a Claude…");
+  await expect(page.locator("#chTrab"), "ya hay permiso").not.toContainText("ventana");
+  await page.waitForTimeout(100);
+  await ventana(page, "__dice", "A medio camino");
+  await page.locator("#chCan").click();
+  await expect(b.last()).toHaveText("A medio camino");
+  await expect(page.locator("#chLog .fallo")).toContainText("Cancelada");
+  expect(await page.evaluate(() => (window as any).__paradas)).toBe(2);
+  await ventana(page, "__acaba", "tarde");
+  await expect(b.last()).toHaveText("A medio camino");
+  await contesta(page, { texto: "y aquí el resto" });
+  await page.locator("#chLog .fallo button", { hasText: "Que siga" }).click();
+  await expect(b.last()).toHaveText("y aquí el resto");
+  await expect(page.locator("#chLog .fallo")).toHaveCount(0);
+  expect((await pedidos(page)).at(-1)!.texto).toMatch(/Tú: A medio camino\n<\/conversacion>\n\n<pregunta>\nSigue justo por donde/);
+  await sinDesborde(page);
+});
+
+test("si tarda más de lo normal se avisa sin cortar, y la respuesta larga se puede seguir", async ({ context }) => {
+  const page = await abre(context);
+  await page.clock.install();
+  await leccion(page, "lx", "lx1");
+  await contesta(page, { cuelga: true });
+  await envia(page);
+  await page.clock.runFor(300_000);
+  await expect(page.locator("#chTrab"), "quizá está leyendo la ventana de permiso").toContainText("ventana para darle permiso");
+  await ventana(page, "__acaba", "Primera");
+  await expect(page.locator("#chTrab")).toBeHidden();
+  await contesta(page, { cuelga: true, cortada: true });
+  await envia(page);
+  await page.clock.runFor(61_000);
+  await expect(page.locator("#chTrab")).toContainText("Está tardando más de lo normal");
+  await expect(page.locator("#chCan")).toBeVisible();
+  await cancelarEntero(page);
+  await foto(page, "tarda");
+  await page.clock.runFor(120_000);
+  await ventana(page, "__acaba", "Al final llegó, pero a med");
+  await expect(page.locator("#chLog .bu.claude").last()).toHaveText("Al final llegó, pero a med");
+  await expect(page.locator("#chLog .fallo")).toContainText("se ha quedado a medias");
+  await foto(page, "cortada");
+  await sinDesborde(page);
+  await expect(page.locator("#chLog .fallo button")).toHaveText("Que siga");
+});
+
+test("cada error en una frase, y «Reintentar» solo cuando sirve", async ({ context }) => {
+  const page = await abre(context);
+  await leccion(page, "lx", "lx1");
+  const casos: [object, RegExp, boolean][] = [[{ code: "rate_limited" }, /demasiadas preguntas/, false], [{ code: "rate_limited", mas: { reason: "usage_limit" } }, /límite de uso de tu plan/, false], [{ code: "session_expired" }, /sesión de Claude ha caducado/, false], [{ code: "refused", llega: "Pues" }, /no ha querido/, false], [{ code: "prompt_too_large" }, /demasiado larga/, false], [{ texto: " " }, /no ha contestado nada/, false], [{ code: "upstream_error" }, /No he podido/, true]];
   for (const [como, dice, reintenta] of casos) {
     await contesta(page, como);
-    await page.locator("#chTxt").fill("¿Qué es esto?");
-    await page.locator("#chEnv").click();
+    await envia(page);
     await expect(page.locator("#chLog .fallo")).toContainText(dice);
     await expect(page.locator("#chLog .fallo button")).toHaveCount(reintenta ? 1 : 0);
+    await expect(page.locator("#chLog .bu.claude")).toHaveCount(0);
     if (!reintenta) await expect(page.locator("#chTxt")).toHaveValue("¿Qué es esto?");
   }
   await foto(page, "error");
@@ -259,14 +358,49 @@ test("cancelar, y cada error en una frase", async ({ context }) => {
   await expect(page.locator("#chLog .bu.claude img, #chLog .bu.claude a")).toHaveCount(0);
   await expect(page.locator("#chLog .fallo")).toHaveCount(0);
   expect(await page.title()).toBe("Guardia de sistemas");
+  // Se corta a mitad: lo que llegó se queda.
+  await contesta(page, { code: "upstream_error", llega: "Llegó esto" });
+  await envia(page, "otra más");
+  await expect(page.locator("#chLog .bu.claude").last()).toHaveText("Llegó esto");
+  await expect(page.locator("#chLog .fallo")).toContainText("se ha interrumpido");
+  await expect(page.locator("#chLog .fallo button")).toHaveText("Que siga");
   // La función desaparece a mitad: se dice y se quita el botón, y el juego sigue.
   await contesta(page, { code: "capability_removed" });
-  await page.locator("#chTxt").fill("otra");
-  await page.locator("#chEnv").click();
+  await envia(page, "otra");
   await expect(page.locator("#chLog .fallo")).toContainText("En esta vista no se puede preguntar");
   await cierraChat(page);
   await expect(page.locator(".preg:visible")).toHaveCount(0);
   await page.locator("#pCheck").click();
+});
+
+test("con el permiso denegado no se insiste y se dice cómo activarlo, también en otra pantalla", async ({ context }) => {
+  const page = await abre(context);
+  await leccion(page, "lx", "lx1");
+  await contesta(page, { code: "not_granted" });
+  await envia(page);
+  await expect(page.locator("#chLog .fallo")).toContainText("Para activarlo, cierra el juego, vuelve a abrirlo");
+  await expect(page.locator("#chLog .fallo button")).toHaveCount(0);
+  await foto(page, "sin-permiso");
+  await cierraChat(page);
+  await page.locator("#pCheck").click();
+  await page.locator("#play > .pbar .preg").click();
+  await expect(page.locator("#chEst")).toContainText("Para activarlo");
+  await expect(page.locator("#chEnv")).toBeDisabled();
+  await page.locator("#chTxt").fill("otra");
+  await page.locator("#chTxt").press("Enter");
+  expect(await pedidos(page)).toHaveLength(1);
+});
+
+test("el progreso guardado por la versión anterior se conserva al actualizar", async ({ context }) => {
+  const cuenta = nuevaCuenta(), ruta = "data/users/u1/guardia-terminal", reto = (xp: number) => ({ caja: 1, aciertos: 1, fallos: 0, xp, toca: "2027-01-01", t: 1 });
+  cuenta.datos.set(ruta, { v: 1, aparato: "elmovillll", datos: JSON.stringify({ version: 1, retos: { "lx1-02": reto(15) }, dias: {}, conocidos: {}, temas: {}, averias: {}, chuleta: [{ averia: "disco", modo: "solo", comando: "df -h", porque: "mi nota", fecha: "2026-12-19", id: "n1" }] }) });
+  const page = await abre(context, { cuenta });
+  await expect(page.locator("#xpTxt")).toContainText("15 XP");
+  await page.evaluate((r) => { const e = JSON.parse(localStorage.getItem("guardia.progreso.v1")!); e.retos["lx1-01"] = r; localStorage.setItem("guardia.progreso.v1", JSON.stringify(e)); }, reto(10));
+  cuenta.paginas.delete(page);
+  const otra = await abre(context, { cuenta });
+  await expect(otra.locator("#xpTxt")).toContainText("25 XP");
+  await expect.poll(() => { const d = cuenta.datos.get(ruta) as { v: number; datos: string }; const e = JSON.parse(d.datos); return [d.v, Object.keys(e.retos).length, e.chuleta[0]?.porque]; }).toEqual([1, 2, "mi nota"]);
 });
 
 test("dos dispositivos con la misma cuenta suman lo jugado en los dos", async ({ browser }, info) => {

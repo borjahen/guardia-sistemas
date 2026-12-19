@@ -1,7 +1,7 @@
 import { $, anuncia, vista } from "../pantallas/vistas";
 import { montaPregunta, type Turno } from "./contexto";
 import { pinta } from "./formato";
-import { CANCELADA, llama } from "./llamada";
+import { CANCELADA, conPermiso, llama } from "./llamada";
 import { asunto, senalaFicha, senalaRepaso } from "./pantalla";
 import type { Sample } from "./permisos";
 
@@ -9,8 +9,15 @@ const BOTON = `<button type="button" class="preg" aria-haspopup="dialog">Pregunt
 const SIN_CLAUDE = "En esta vista no se puede preguntar a Claude. El juego funciona igual sin él.";
 const ATAJOS = ["No entiendo esto", "Dame una pista", "Explícamelo más fácil"];
 const ANCHO = "(min-width:1000px)";
+const SIGUE = "Sigue justo por donde lo has dejado, sin repetir lo anterior.";
+const ESPERANDO = "Esperando a Claude…", PERMISO = "Esperando a Claude… Si se abre una ventana para darle permiso, contesta en ella.", ESCRIBE = "Claude está escribiendo…";
+const TARDA = "Está tardando más de lo normal. Si esperas, la respuesta aparecerá aquí; si no, puedes cancelar.";
 
 let sample: Sample | null = null, clave = "", charla: Turno[] = [], corte: AbortController | null = null, ronda = 0;
+/** La respuesta que está llegando. */
+let llegando: { b: HTMLElement; texto: string; pregunta: string } | null = null;
+/** Por qué no se puede preguntar en lo que queda de visita. */
+let bloqueo = "";
 let vigila: ReturnType<typeof setInterval> | undefined, quietos: HTMLElement[] = [], foco: HTMLElement | null = null;
 
 const caja = (): HTMLElement => $("#chat");
@@ -54,7 +61,7 @@ function coloca(): void {
 function sigue(): void {
   const a = asunto();
   if (!a) { cierra(); clave = ""; return; }
-  if (a.clave !== clave) { const iba = charla.length > 0 || corte; empieza(); if (iba) estado("Has cambiado de pantalla: conversación nueva."); } else atajos(a.pendiente);
+  if (a.clave !== clave) { const iba = charla.length > 0 || corte; empieza(); if (iba && !bloqueo) estado("Has cambiado de pantalla: conversación nueva."); } else atajos(a.pendiente);
 }
 function empieza(): void {
   // Lo que estaba escribiendo se queda; la pregunta a medias era sobre lo anterior y se tira.
@@ -66,12 +73,12 @@ function empieza(): void {
   charla = [];
   $("#chLog").replaceChildren();
   $("#chDe").textContent = a.titulo;
-  estado("");
+  estado(bloqueo);
   atajos(a.pendiente);
 }
 /** La pista solo tiene sentido si queda algo por resolver. */
 function atajos(pendiente: boolean): void {
-  for (const b of $("#chAta").querySelectorAll<HTMLButtonElement>("button")) { b.hidden = b.dataset.t === ATAJOS[1] && !pendiente; b.disabled = !!corte; }
+  for (const b of $("#chAta").querySelectorAll<HTMLButtonElement>("button")) { b.hidden = b.dataset.t === ATAJOS[1] && !pendiente; b.disabled = !!corte || !!bloqueo; }
 }
 
 /* ---------- preguntar ---------- */
@@ -85,14 +92,42 @@ function burbuja(quien: Turno["quien"], t: string): HTMLElement {
 }
 function ocupado(si: boolean): void {
   $("#chTrab").hidden = !si;
-  $<HTMLButtonElement>("#chEnv").disabled = si;
-  for (const b of $("#chAta").querySelectorAll("button")) b.disabled = si;
+  const no = si || !!bloqueo;
+  $<HTMLButtonElement>("#chEnv").disabled = no;
+  for (const b of $("#chAta").querySelectorAll("button")) b.disabled = no;
 }
+const trabajo = (t: string): void => { const e = $("#chTrab span"); if (e.textContent !== t) e.textContent = t; };
 const alFinal = (): void => { const l = $("#chCuerpo"); l.scrollTop = l.scrollHeight; };
+/** Deja a la vista el principio de la respuesta mientras crece, salvo que el jugador se haya movido. */
+function sigueA(b: HTMLElement): () => void {
+  const l = $("#chCuerpo");
+  let puesto = l.scrollTop;
+  return () => { if (Math.abs(l.scrollTop - puesto) > 4) return; l.scrollTop = b.offsetTop - 60; puesto = l.scrollTop; };
+}
+/** Un aviso debajo de la conversación, con un botón si hay algo que hacer. Se va con la siguiente pregunta. */
+function avisa(mensaje: string, boton?: string, hace?: () => void): void {
+  const f = document.createElement("div");
+  f.className = "fallo";
+  f.setAttribute("role", "alert");
+  f.append(Object.assign(document.createElement("p"), { textContent: mensaje }));
+  if (boton && hace) {
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "btn", textContent: boton });
+    b.addEventListener("click", hace);
+    f.append(b);
+  }
+  $("#chLog").append(f);
+}
+/** Cierra lo que había llegado: se queda en la conversación y Claude lo tiene en cuenta después. */
+function remata(b: HTMLElement, p: string, texto: string): void {
+  b.removeAttribute("aria-busy");
+  b.replaceChildren();
+  pinta(b, texto);
+  charla.push({ quien: "jugador", texto: p }, { quien: "claude", texto });
+}
 
 async function pregunta(texto: string, repetida = false): Promise<void> {
   const t = texto.trim(), a = asunto();
-  if (!t || corte || !sample || !a) return;
+  if (!t || corte || bloqueo || !sample || !a) return;
   if (a.clave !== clave) empieza();
   const mia = ++ronda, control = new AbortController();
   corte = control;
@@ -100,33 +135,42 @@ async function pregunta(texto: string, repetida = false): Promise<void> {
   if (!repetida) burbuja("jugador", t);
   if (campo().value.trim() === t) campo().value = "";
   estado("");
+  trabajo(conPermiso() ? ESPERANDO : PERMISO);
   ocupado(true);
   alFinal();
-  const fin = await llama(sample, montaPregunta(a.contexto(), charla, t), control.signal);
+  let coloca = (): void => {};
+  // Mientras llega, la burbuja no se lee en voz alta: al terminar se anuncia entera, una vez.
+  const alLlegar = (todo: string): void => {
+    if (mia !== ronda) return;
+    if (!llegando) { const b = burbuja("claude", ""); b.setAttribute("aria-busy", "true"); coloca = sigueA(b); llegando = { b, texto: "", pregunta: t }; }
+    llegando.texto = todo;
+    llegando.b.replaceChildren();
+    pinta(llegando.b, todo);
+    trabajo(ESCRIBE);
+    coloca();
+  };
+  const fin = await llama(sample, montaPregunta(a.contexto(), charla, t), control.signal, alLlegar, () => { if (mia === ronda) trabajo(TARDA); });
   // Cancelada o de otra pantalla: lo que llegue ya no es de aquí.
   if (mia !== ronda || fin === CANCELADA) return;
-  corte = null;
+  const b = (llegando as typeof llegando)?.b;
+  corte = llegando = null;
+  if (!fin.bien && fin.cierra === "explica") bloqueo = fin.mensaje;
   ocupado(false);
+  const queda = fin.bien ? fin.texto : fin.parcial;
+  if (queda) {
+    remata(b ?? burbuja("claude", ""), t, queda);
+    coloca();
+    anuncia(`Claude: ${queda.slice(0, 1500)}`);
+  } else b?.remove();
   if (fin.bien) {
-    charla.push({ quien: "jugador", texto: t }, { quien: "claude", texto: fin.texto });
-    const b = burbuja("claude", fin.texto);
-    // Se queda a la vista el principio de la respuesta, no el final.
-    $("#chCuerpo").scrollTop = b.offsetTop - 60;
-    anuncia(`Claude: ${fin.texto.slice(0, 600)}`);
+    if (fin.cortada) avisa("La respuesta era larga y se ha quedado a medias.", "Que siga", () => void pregunta(SIGUE));
     return;
   }
-  const f = document.createElement("div");
-  f.className = "fallo";
-  f.setAttribute("role", "alert");
-  f.append(Object.assign(document.createElement("p"), { textContent: fin.mensaje }));
-  if (fin.reintentar) {
-    const b = Object.assign(document.createElement("button"), { type: "button", className: "btn", textContent: "Reintentar" });
-    b.addEventListener("click", () => void pregunta(t, true));
-    f.append(b);
-  } else if (!fin.quitar) devuelve();
-  $("#chLog").append(f);
-  if (fin.quitar) { sinClaude(); $<HTMLButtonElement>("#chEnv").disabled = true; for (const b of $("#chAta").querySelectorAll("button")) b.disabled = true; }
-  alFinal();
+  if (queda) avisa(`La respuesta se ha interrumpido. ${fin.mensaje}`, fin.reintentar ? "Que siga" : undefined, () => void pregunta(SIGUE));
+  else if (fin.reintentar) avisa(fin.mensaje, "Reintentar", () => void pregunta(t, true));
+  else { if (!fin.cierra) devuelve(); avisa(fin.mensaje); }
+  if (fin.cierra === "quita") { sinClaude(); $<HTMLButtonElement>("#chEnv").disabled = true; for (const x of $("#chAta").querySelectorAll("button")) x.disabled = true; }
+  if (!queda) alFinal();
 }
 /** Una pregunta que se queda sin respuesta vuelve al cuadro, para no dejarla colgada en la conversación. */
 function devuelve(): void {
@@ -135,15 +179,17 @@ function devuelve(): void {
   if (!campo().value) campo().value = ultima.textContent ?? "";
   ultima.remove();
 }
-function cancela(avisa = false): void {
+function cancela(porBoton = false): void {
   if (!corte) return;
   ronda++;
   corte.abort();
   corte = null;
   ocupado(false);
-  devuelve();
-  if (avisa) {
-    estado("Cancelada. Tu pregunta sigue en el cuadro.");
+  const a = llegando;
+  llegando = null;
+  if (a) { remata(a.b, a.pregunta, a.texto); avisa("Cancelada: la respuesta se queda a medias.", "Que siga", () => void pregunta(SIGUE)); } else devuelve();
+  if (porBoton) {
+    if (!a) estado("Cancelada. Tu pregunta sigue en el cuadro.");
     campo().focus({ preventScroll: true });
   }
 }
@@ -181,7 +227,7 @@ export function montaPreguntar(s: Sample | null): void {
   <div class="chcuerpo" id="chCuerpo">
     <p class="chnota">Claude ve lo que tienes en esta pantalla. Cada pregunta cuenta para el límite de tu plan. Puede equivocarse: si algo no te cuadra, míralo en el manual.</p>
     <div id="chLog"></div>
-    <div class="chtrab" id="chTrab" hidden><span role="status">Claude está escribiendo…</span><button type="button" class="btn" id="chCan">Cancelar</button></div>
+    <div class="chtrab" id="chTrab" hidden><span role="status"></span><button type="button" class="btn" id="chCan">Cancelar</button></div>
     <p class="chest" id="chEst" role="status"></p>
   </div>
   <div class="chata" id="chAta" role="group" aria-label="Preguntas rápidas">${ATAJOS.map((t) => `<button type="button" data-t="${t}">${t}</button>`).join("")}</div>
