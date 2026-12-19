@@ -223,7 +223,7 @@ const sistema = (webs: Web[]): Carpeta => dir({
     ".bashrc": arch("# ~/.bashrc\nalias ll='ls -alF'\n", { dueno: "admin" }),
     "notas.txt": arch("Servidor srv01 (Ubuntu 24.04): nginx, PHP 8.3 y MySQL.\nLas webs de clientes están en /var/www y cada una tiene su archivo en /etc/nginx/sites-available.\nCopias diarias en /var/backups/webs.\n", { dueno: "admin" }),
   }, { dueno: "admin", modo: 0o750 }) }),
-  root: dir({}, { modo: 0o700 }), tmp: dir({}, { modo: 0o777 }),
+  root: dir({}, { modo: 0o700 }), tmp: dir({}, { modo: 0o1777 }),
   run: dir({ php: dir({}, { dueno: "www-data" }) }),
   usr: dir({ bin: dir(programas(EN_BIN)), sbin: dir(programas(["nginx", "php-fpm8.3", "sshd", "mysqld", "cron"])), share: dir({ nginx: dir({ html: dir({ "index.html": arch("<h1>Welcome to nginx!</h1>\n") }) }) }) }),
   var: dir({

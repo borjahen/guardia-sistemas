@@ -319,6 +319,39 @@ test("una versión nueva avisa, no recarga sola y entra al pulsar Actualizar (C-
   rmSync(nueva, { recursive: true, force: true });
 });
 
+test("actualizar en una pestaña no hace perder el texto sin guardar de otra", async ({ context }) => {
+  const a = await context.newPage(), { url, carpeta, srv } = await publica(), nueva = otraVersion();
+  carpeta.v = "dist";
+  await a.goto(url);
+  await expect.poll(() => a.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  const b = await context.newPage();
+  await b.goto(url);
+  await entraEnAveria(b, "error500");
+  await orden(b, "nano nota.txt");
+  await b.locator("#edTxt").fill("borrador sin guardar");
+  carpeta.v = nueva;
+  await a.bringToFront();
+  await a.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
+  await expect(a.locator("#nueva")).toBeVisible();
+  // La otra también se ha enterado.
+  await expect(b.locator("#nueva")).not.toHaveAttribute("hidden");
+  await a.locator("#nuevaB").click();
+  await expect.poll(() => esNueva(a).catch(() => false)).toBe(true);
+  await b.bringToFront();
+  await b.waitForTimeout(800);
+  await expect(b.locator("#edTxt")).toHaveValue("borrador sin guardar");
+  // Se puede guardar y seguir; la versión nueva entra al volver a la sala.
+  await b.locator("#edOk").click();
+  await b.locator("#edX").click();
+  await orden(b, "cat nota.txt");
+  await expect(b.locator("#tPant")).toContainText("borrador sin guardar");
+  await b.locator("#tClose").click();
+  await b.locator("#aBack").click();
+  await expect.poll(() => esNueva(b).catch(() => false)).toBe(true);
+  srv.close();
+  rmSync(nueva, { recursive: true, force: true });
+});
+
 // PUBLICADA: carpeta con la build que hay ahora mismo en la web, para probar el salto desde ella.
 test("desde la versión publicada se llega a esta sin perder el progreso", async ({ context }) => {
   test.skip(!process.env.PUBLICADA, "Falta PUBLICADA con la build anterior");

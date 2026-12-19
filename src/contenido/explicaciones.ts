@@ -202,4 +202,11 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     ejemplo: [["copia.sh", "copia.sh: orden no encontrada"], ["./copia.sh", "Copiando /var/www… 2,1 GB\nCopia terminada sin errores"]],
     mirar: "Hace falta ./ (que significa «aquí») porque la shell solo busca comandos en las carpetas del PATH, y la actual no está. Si dice «Permiso denegado», al archivo le falta el permiso x.",
   },
+  "op:path": {
+    titulo: "El PATH: dónde busca la shell",
+    hace: "Cuando escribes ls, la shell tiene que encontrar un programa que se llame así. El PATH es la lista de carpetas en las que mira, separadas por dos puntos. Va de izquierda a derecha y se queda con el primero que encuentra.",
+    trabajo: "Explica dos sustos habituales: «orden no encontrada» de algo que acabas de instalar, y que se ejecute una versión antigua de PHP cuando hay otra más nueva en otra carpeta.",
+    ejemplo: [["echo $PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"], ["which php", "/usr/bin/php"]],
+    mirar: "PATH es una variable: un nombre que guarda un texto, como $titulo en PHP. Para ver su contenido se le pone $ delante. Tu carpeta actual no está en la lista: por eso un script de ahí se lanza con ./ delante.",
+  },
 };

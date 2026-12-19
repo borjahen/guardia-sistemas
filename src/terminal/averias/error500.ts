@@ -29,7 +29,7 @@ function prepara(): Maquina {
 }
 
 /** Sobre una copia, para no llenar el registro con visitas que nadie ha hecho. */
-const abre = (m: Maquina): boolean => visita(structuredClone(m), WEB).codigo === 200;
+const abre = (m: Maquina): boolean => { const v = visita(structuredClone(m), WEB); return v.codigo === 200 && !v.codigoALaVista; };
 
 export const error500: Averia = {
   id: "error500",
@@ -47,7 +47,7 @@ export const error500: Averia = {
     if (!v.conEstilos) avisos.push("La web abre, pero ha perdido su diseño: en functions.php ya no se ejecuta lo que carga los estilos. Recupera lo que funcionaba y quita solo el error.");
     const limpia = !avisos.length;
     if (limpia && !v.aviso) avisos.push("El aviso de Navidad ya no sale. Es una solución válida para recuperar la web cuanto antes, pero díselo al cliente.");
-    return { bien: true, limpia, resultado: v.aviso ? `La web abre y enseña el aviso: «${v.aviso}»` : "La web abre.", avisos };
+    return { bien: true, limpia, resultado: v.codigoALaVista ? "La web abre, pero en lo alto enseña código en vez de ejecutarlo." : v.aviso ? `La web abre y enseña el aviso: «${v.aviso}»` : "La web abre.", avisos };
   },
   pasos: [
     {

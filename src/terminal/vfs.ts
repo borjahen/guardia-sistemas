@@ -194,6 +194,11 @@ export function creaCarpeta(d: Disco, usuario: string, ruta: string, fecha: numb
   padre.fecha = fecha;
 }
 
+/** En una carpeta con la marca t, como /tmp, cada uno solo puede quitar lo suyo. */
+export function quitable(usuario: string, padre: Carpeta, nodo: Nodo): void {
+  if (padre.modo & 0o1000 && usuario !== "root" && nodo.dueno !== usuario && padre.dueno !== usuario) throw new ErrorFs("EPERM");
+}
+
 /** Coloca un nodo en una ruta, sustituyendo lo que hubiera. */
 export function coloca(d: Disco, usuario: string, ruta: string, nodo: Nodo, fecha: number): void {
   const padre = carpetaModificable(d, usuario, ruta);
@@ -207,6 +212,7 @@ export function borra(d: Disco, usuario: string, ruta: string, fecha: number): v
   const padre = carpetaPadre(d, usuario, ruta), nodo = padre.hijos[nombre];
   if (!nodo || !Object.hasOwn(padre.hijos, nombre)) throw new ErrorFs("ENOENT");
   if (!puede(d, usuario, padre, "w") || !puede(d, usuario, padre, "x")) throw new ErrorFs("EACCES");
+  quitable(usuario, padre, nodo);
   // Una carpeta con contenido solo se vacía si se puede escribir en ella.
   const vacia = (n: Nodo): void => {
     if (n.tipo !== "carpeta" || !Object.keys(n.hijos).length) return;
@@ -239,7 +245,8 @@ export function modoTexto(n: Nodo): string {
   const tipo = n.tipo === "carpeta" ? "d" : n.tipo === "enlace" ? "l" : n.socket ? "s" : "-";
   const tres = (v: number): string => (v & 4 ? "r" : "-") + (v & 2 ? "w" : "-") + (v & 1 ? "x" : "-");
   const m = n.tipo === "enlace" ? 0o777 : n.modo;
-  return tipo + tres((m >> 6) & 7) + tres((m >> 3) & 7) + tres(m & 7);
+  const t = tipo + tres((m >> 6) & 7) + tres((m >> 3) & 7) + tres(m & 7);
+  return m & 0o1000 ? t.slice(0, -1) + (m & 1 ? "t" : "T") : t;
 }
 
 /** Aplica un modo de chmod (octal o simbólico). Devuelve null si no se entiende. */

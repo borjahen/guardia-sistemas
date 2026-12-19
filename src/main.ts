@@ -1,8 +1,8 @@
 import "./estilos/index.css";
-import { registerSW } from "virtual:pwa-register";
 import { leeDato } from "./motor/almacen";
 import { cargar, guardar, ponerseAlDia } from "./motor/progreso";
 import { rondaDiaria, rondaFallos, rondaLeccion, rondaSubredes, rondaZona, simulacro, type Modo, type Turno } from "./motor/sesiones";
+import { ponVersionNueva, versionCambiada, vigilaVersiones } from "./motor/version";
 import { pintaInicio } from "./pantallas/inicio";
 import { conectaJuego, empieza, modoEnJuego, pideSalir, reanuda } from "./pantallas/juego";
 import { conectaManual, pintaManual } from "./pantallas/manual";
@@ -12,7 +12,11 @@ import { abreZona, pintaZona, zonaAbierta } from "./pantallas/zona";
 let origen: "home" | "zone" = "home";
 let ultima: { modo: Modo; arg: string | null } = { modo: "diaria", arg: null };
 
-function irASala(): void { pintaInicio(); mostrar("home"); }
+function irASala(): void {
+  if (versionCambiada()) { location.reload(); return; }
+  pintaInicio();
+  mostrar("home");
+}
 function volver(): void {
   if (origen === "zone" && zonaAbierta()) { pintaZona(); mostrar("zone"); } else irASala();
 }
@@ -87,16 +91,8 @@ else {
 // Pide al navegador que no borre el progreso si anda justo de espacio.
 void navigator.storage?.persist?.();
 
-/**
- * Una versión nueva espera a que el jugador la pida: recargar sola podría pillarlo a mitad de un reto o con el editor
- * abierto. Si no pulsa, entra al cerrar el juego.
- */
-let pedida = false;
-const actualiza = registerSW({ immediate: true, onNeedRefresh: () => { $("#nueva").hidden = false; } });
+vigilaVersiones(() => { $("#nueva").hidden = false; }, () => vista() === "home");
 $("#nuevaB").addEventListener("click", () => {
-  pedida = true;
   $<HTMLButtonElement>("#nuevaB").disabled = true;
-  void actualiza(true);
+  void ponVersionNueva();
 });
-// En la primera visita el plugin cambia de versión pero no recarga: de eso se encarga esto.
-navigator.serviceWorker?.addEventListener("controllerchange", () => { if (pedida) location.reload(); });

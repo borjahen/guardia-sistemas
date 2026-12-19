@@ -1,4 +1,5 @@
 import { Engine } from "php-parser";
+import funciones from "./funciones.txt?raw";
 
 /** Comprobación de sintaxis PHP con los mensajes de PHP 8.3. El análisis es real, así que vale cualquier arreglo. */
 export interface ErrorPhp { mensaje: string; linea: number }
@@ -70,4 +71,51 @@ export function partesPhp(codigo: string): { activo: string; suelto: string } {
     }
   } catch { activo = codigo; }
   return { activo, suelto };
+}
+
+/* ---------- funciones que no existen ---------- */
+/** Nombres de las funciones de PHP 8 y de WordPress 6.8.3. Sacados de get_defined_functions() y de su código. */
+const CONOCIDAS = new Set(funciones.trim().split(" "));
+export const existeFuncion = (f: string): boolean => CONOCIDAS.has(f.toLowerCase()) || /^wpcf7/i.test(f);
+
+type Rama = { kind: string; loc?: { start: { line: number } } } & Record<string, unknown>;
+const esRama = (x: unknown): x is Rama => !!x && typeof x === "object" && typeof (x as Rama).kind === "string";
+/** De lo que puede no ejecutarse solo se mira la parte que se ejecuta seguro. */
+const SEGURO: Record<string, string[]> = { if: ["test"], switch: ["test"], while: ["test"], foreach: ["source"], for: ["init", "test"], retif: ["test"], try: [], silent: [], function: [], closure: [], arrowfunc: [], class: [], interface: [], trait: [], enum: [] };
+
+/**
+ * Primera llamada a una función que no existe en lo que WordPress ejecuta: lo suelto de cada archivo y las funciones
+ * enganchadas a los ganchos dados. Ante la duda (condiciones, variables, métodos, function_exists) no dice nada.
+ */
+export function sinDefinir(archivos: [ruta: string, codigo: string][], ganchos: readonly string[]): { nombre: string; ruta: string; linea: number } | null {
+  const arboles: { ruta: string; arbol: Rama }[] = [], propias = new Map<string, { ruta: string; nodo: Rama }>(), dudosas = new Set<string>(), vistas = new Set<unknown>();
+  const recorre = (x: unknown, fn: (n: Rama) => void): void => { if (Array.isArray(x)) x.forEach((y) => recorre(y, fn)); else if (esRama(x)) { fn(x); for (const [k, v] of Object.entries(x)) if (k !== "loc") recorre(v, fn); } };
+  for (const [ruta, codigo] of archivos) {
+    try { arboles.push({ ruta, arbol: motor.parseCode(codigo, ruta) as unknown as Rama }); } catch { return null; }
+    for (const [, n] of codigo.matchAll(/function_exists\s*\(\s*['"](\w+)['"]/g)) dudosas.add(n!.toLowerCase());
+  }
+  for (const { ruta, arbol } of arboles) recorre(arbol, (n) => { if (n.kind === "function") propias.set(String((n.name as { name?: string })?.name ?? n.name).toLowerCase(), { ruta, nodo: n }); });
+  const enganchadas: { ruta: string; nodo: Rama }[] = [];
+  const mira = (x: unknown, ruta: string): { nombre: string; ruta: string; linea: number } | null => {
+    if (Array.isArray(x)) { for (const y of x) { const e = mira(y, ruta); if (e) return e; } return null; }
+    if (!esRama(x)) return null;
+    if (x.kind === "bin" && ["&&", "||", "??", "and", "or"].includes(String(x.type))) return mira(x.left, ruta);
+    if (x.kind === "call" && esRama(x.what) && x.what.kind === "name") {
+      const nombre = String(x.what.name), bajo = nombre.toLowerCase(), args = x.arguments as Rama[], suya = propias.get(bajo);
+      const e = mira(args, ruta);
+      if (e) return e;
+      if (/^add_(action|filter)$/.test(bajo) && ganchos.includes(String(args[0]?.value)) && args[1]) {
+        const f = args[1].kind === "string" ? propias.get(String(args[1].value).toLowerCase()) : args[1].kind === "closure" || args[1].kind === "arrowfunc" ? { ruta, nodo: args[1] } : undefined;
+        if (f) enganchadas.push(f);
+      }
+      if (suya) return entra(suya);
+      return nombre.includes("\\") || dudosas.has(bajo) || existeFuncion(bajo) ? null : { nombre, ruta, linea: x.loc?.start.line ?? 1 };
+    }
+    for (const k of SEGURO[x.kind] ?? Object.keys(x)) if (k !== "loc") { const e = mira(x[k], ruta); if (e) return e; }
+    return null;
+  };
+  const entra = (f: { ruta: string; nodo: Rama }): ReturnType<typeof mira> => { if (vistas.has(f.nodo)) return null; vistas.add(f.nodo); return mira(f.nodo.body, f.ruta); };
+  for (const { ruta, arbol } of arboles) { const e = mira(arbol, ruta); if (e) return e; }
+  for (const f of enganchadas) { const e = entra(f); if (e) return e; }
+  return null;
 }

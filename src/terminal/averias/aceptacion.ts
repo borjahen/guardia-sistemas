@@ -66,18 +66,18 @@ export function acepta(m: Maquina, web: Web): Aceptacion {
   }
 
   // 4. Nada roto por el camino, comparado con el servidor sano.
-  const actual = new Map<string, Nodo>(recorre(m.raiz, "/")), perdidos: string[] = [], duenos: string[] = [], abiertos: string[] = [];
+  const actual = new Map<string, Nodo>(recorre(m.raiz, "/")), perdidos: string[] = [], duenos: { ruta: string; es: string; era: string }[] = [], abiertos: string[] = [];
   const antes = new Map<string, Nodo>(recorre(sano.raiz, "/"));
   for (const [r, n] of antes) {
     const a = actual.get(r);
     if (!a) { if (r.startsWith("/var/www/")) perdidos.push(r); continue; }
-    if (!r.startsWith(`${raiz}/`) && r !== raiz && a.dueno !== n.dueno) duenos.push(r);
+    if (!r.startsWith(`${raiz}/`) && r !== raiz && a.dueno !== n.dueno) duenos.push({ ruta: r, es: a.dueno, era: n.dueno });
   }
   for (const [r, n] of actual) if (n.tipo !== "enlace" && (n.modo & 0o002) && !((antes.get(r)?.modo ?? 0) & 0o002)) abiertos.push(r);
   const fotos = perdidos.filter((r) => /\.jpg$/.test(r)), otros = perdidos.filter((r) => !/\.jpg$/.test(r));
   if (fotos.length) avisos.push(`Han desaparecido fotos que el cliente ya tenía: ${lista(fotos.map(deWeb))}. Una carpeta nueva y vacía deja subir, pero no devuelve lo que había.`);
   if (otros.length) avisos.push(`Falta algo que antes estaba: ${lista(otros.map((r) => (r.startsWith(`${raiz}/`) ? deWeb(r) : r)))}. Recupéralo: la web lo necesita.`);
-  if (duenos.length) avisos.push(`Has cambiado el dueño de cosas que no son de esta web: ${lista(duenos)}. En un servidor real eso rompe otros programas. El cambio tenía que quedarse en la carpeta del cliente.`);
+  if (duenos.length) avisos.push(`Ha cambiado el dueño de cosas que no son de esta web: ${lista(duenos.map((d) => `${d.ruta} es ahora de ${d.es} y debería ser de ${d.era}`))}. ${duenos.length > 3 ? "En un servidor real eso rompe otros programas: el cambio tenía que quedarse en la carpeta del cliente." : "Un archivo movido con mv conserva el dueño que tenía. Devuélveselo con chown, como administrador."}`);
   if (abiertos.length) avisos.push(`Funciona, pero no es seguro: ${abiertos.length === 1 ? "hay un elemento que" : `hay ${abiertos.length} elementos que`} cualquier usuario o programa del servidor puede modificar, empezando por ${abiertos[0]!.replace(`${raiz}/`, "")}. Si alguien entra en otra web de este servidor, podrá cambiarlo. Lo normal es 755 en las carpetas y 644 en los archivos.`);
   return { fallo: null, avisos };
 }

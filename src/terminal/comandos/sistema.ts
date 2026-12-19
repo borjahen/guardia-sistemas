@@ -163,7 +163,7 @@ const nginx: Comando = (p) => {
   if (o.has("v")) { p.err("nginx version: nginx/1.24.0 (Ubuntu)"); return 0; }
   if (o.has("c") || o.has("g") || o.has("h") || resto.length) throw new NoSimulado("Este simulador solo incluye nginx -t, -T, -v y -s reload.");
   if (!p.args.length) throw new NoSimulado("Arrancar nginx a mano es posible en Linux, pero en Ubuntu se hace con systemctl, para que systemd sepa que está en marcha. El simulador solo incluye esa forma.");
-  const emerg = (texto: string, grado = "emerg"): void => { const pid = nuevoPid(p.m); p.err(`${fechaNginx(p.m.ahora)} [${grado}] ${pid}#${pid}: ${texto}`); };
+  const pid = nuevoPid(p.m), emerg = (texto: string, grado = "emerg"): void => { p.err(`${fechaNginx(p.m.ahora)} [${grado}] ${pid}#${pid}: ${texto}`); };
   if (!esRoot(p)) {
     emerg('the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:1', "warn");
   }
@@ -258,11 +258,13 @@ const free: Comando = (p) => {
 const uptime: Comando = (p) => { const d = Math.floor((p.m.ahora - p.m.arranque) / 1000); p.sal(` ${horaReloj(p.m.ahora)} up ${Math.floor(d / 86400)} days, ${String(Math.floor(d / 3600) % 24).padStart(2)}:${String(Math.floor(d / 60) % 60).padStart(2, "0")},  1 user,  load average: 0,08, 0,11, 0,09`); };
 
 /* ---------- ayuda y shell ---------- */
-const INTERNOS = new Set(["cd", "echo", "type", "exit", "history", "pwd", "logout", "help", "export", "alias"]);
+/** Órdenes que son parte de bash y no tienen un programa en el disco. echo y pwd tienen las dos cosas. */
+const SOLO_BASH = new Set((": . alias bg bind break builtin caller cd command compgen complete compopt continue coproc declare dirs disown enable eval exec exit export fc fg function getopts hash help history jobs let local logout mapfile popd pushd read readarray readonly return set shift shopt source suspend times trap type typeset ulimit umask unalias unset wait").split(" "));
+const INTERNOS = new Set([...SOLO_BASH, "echo", "pwd", "true", "false", "test", "[", "printf", "kill"]);
 const dondeEsta = (c: string): string => `${["nginx"].includes(c) ? "/usr/sbin" : "/usr/bin"}/${c}`;
 const which: Comando = (p) => {
   let codigo = 0;
-  for (const x of p.args.filter((a) => !a.startsWith("-"))) if (COMANDOS[x] && !["cd", "type", "exit", "history", "ll", "logout"].includes(x)) p.sal(dondeEsta(x)); else if (EN_LINUX.has(x)) throw new NoSimulado(`«${x}» existe en Linux, pero este simulador no lo incluye.`); else codigo = 1;
+  for (const x of p.args.filter((a) => !a.startsWith("-"))) if (SOLO_BASH.has(x) || x === "ll") codigo = 1; else if (COMANDOS[x]) p.sal(dondeEsta(x)); else if (EN_LINUX.has(x)) throw new NoSimulado(`«${x}» existe en Linux, pero este simulador no lo incluye.`); else codigo = 1;
   return codigo;
 };
 const type: Comando = (p) => {

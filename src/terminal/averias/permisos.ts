@@ -55,7 +55,8 @@ export const permisos: Averia = {
     {
       titulo: "Averigua con qué usuario trabaja la web",
       comandos: ["id", "ls"],
-      evidencia: ({ linea, codigo, texto }) => codigo === 0 && (/www-data/.test(linea) || (/\bps\b|\.conf|passwd/.test(linea) && /www-data/.test(texto))),
+      // Tiene que haberlo visto en pantalla: escribir www-data en un chown no es averiguarlo.
+      evidencia: ({ linea, codigo, texto }) => codigo === 0 && ((/www-data/.test(texto) && /\b(id|groups|ps|pgrep|stat)\b|\.conf|passwd/.test(linea)) || (/\bfind\b.*-user www-data/.test(linea) && !!texto)),
       pistas: [
         "Quien guarda la foto en el disco no es el cliente ni eres tú: es PHP, que funciona con su propio usuario. ¿De quién son las demás carpetas de la web?",
         "Fíjate en la tercera y la cuarta columna de ls -l. plugins y themes tienen un dueño y uploads, otro.",
@@ -88,6 +89,7 @@ export const permisos: Averia = {
   solucion: [
     { orden: `cd ${RAIZ}/wp-content`, nota: "Ve a la carpeta que contiene uploads." },
     { orden: "ls -l", nota: "uploads es de root; plugins y themes son de www-data." },
+    { orden: "id www-data", nota: "Es una cuenta del sistema: con ella trabajan nginx y PHP." },
     { orden: "sudo chown -R www-data:www-data uploads", nota: "Devuelve la carpeta y todo su contenido al usuario de la web." },
     { orden: "ls -lR uploads", nota: "Comprueba que también han cambiado las subcarpetas." },
   ],

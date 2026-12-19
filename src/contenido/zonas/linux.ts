@@ -76,6 +76,7 @@ export const linux: Zona = {
           id: "lx0-08", tipo: "comando",
           enunciado: "Mira todas las copias de python3 que hay en tu PATH, en orden.",
           validos: [["which", "-a", "python3"]],
+          requiere: ["op:path"],
           trampas: ["whatis", "whereis", "find"],
           salida: "/usr/bin/python3\n/bin/python3",
           explicacion: "Con -a, which enseña todas las coincidencias en el orden del PATH; la primera es la que se ejecuta. En Ubuntu /bin apunta a /usr/bin, por eso sale dos veces.",
@@ -83,6 +84,7 @@ export const linux: Zona = {
         {
           id: "lx0-09", tipo: "test",
           enunciado: "¿Qué es el PATH?",
+          requiere: ["op:path"],
           correcta: "Una variable con la lista de carpetas donde la shell busca los programas que escribes",
           falsas: [
             "La ruta de la carpeta en la que estás trabajando en ese momento",

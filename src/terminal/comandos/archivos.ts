@@ -1,6 +1,6 @@
 import { fechaLs, fechaStat } from "../maquina";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
-import { borra, bytesDe, coloca, comparaNombres, creaCarpeta, duplica, ErrorFs, escribe, existe, lista, modoTexto, nombreDe, normaliza, puede, recorre, resuelve, une, type Nodo } from "../vfs";
+import { borra, bytesDe, coloca, comparaNombres, creaCarpeta, duplica, ErrorFs, escribe, existe, lista, modoTexto, nombreDe, normaliza, puede, quitable, recorre, resuelve, une, type Nodo } from "../vfs";
 
 export const ruta = (p: Proceso, r: string): string => normaliza(r, p.s.cwd);
 /** Ejecuta algo con cada argumento y escribe el fallo de cada uno sin parar los demás, como hacen los comandos reales. */
@@ -226,6 +226,7 @@ const mv: Comando = (p) => {
       if (o.has("n") && existe(p.m, p.usuario, d)) continue;
       const padre = resuelve(p.m, p.usuario, normaliza("..", de)).nodo;
       if (!puede(p.m, p.usuario, padre, "w")) throw new ErrorFs("EACCES");
+      if (padre.tipo === "carpeta") quitable(p.usuario, padre, n);
       // Como rename(2): una carpeta solo puede ocupar el sitio de otra vacía.
       const ya = existe(p.m, p.usuario, d) ? resuelve(p.m, p.usuario, d, { sinSeguir: true }).nodo : null;
       if (ya?.tipo === "carpeta" && n.tipo !== "carpeta") { p.err(`mv: no se puede sobrescribir el directorio '${d}' con '${x}', que no es un directorio`); codigo = 1; continue; }

@@ -1,6 +1,6 @@
 import { anota, anyoMes, fechaAcceso, fechaHttp, fechaNginx, type Maquina } from "./maquina";
 import { sitioPara, ubicacionPara, type Sitio } from "./nginx";
-import { partesPhp, revisaPhp } from "./php";
+import { existeFuncion, partesPhp, revisaPhp, sinDefinir } from "./php";
 import { activo, phpEscucha } from "./servicios";
 import { creaCarpeta, ErrorFs, escribe, existe, lee, lista, normaliza, resuelve, type Nodo } from "./vfs";
 
@@ -35,9 +35,9 @@ const deNginx = (m: Maquina, codigo: number, cuerpo = paginaNginx(codigo), tipo 
   cabeceras: [["Server", "nginx/1.24.0 (Ubuntu)"], ["Date", fechaHttp(m.ahora)], ["Content-Type", tipo], ["Content-Length", String(new TextEncoder().encode(cuerpo).length)], ["Connection", "keep-alive"], ...extra],
 });
 
-function errorNginx(m: Maquina, s: Sitio, p: Peticion, texto: string, subida = ""): void {
+function errorNginx(m: Maquina, s: Sitio, p: Peticion, texto: string, subida = "", grado = "error"): void {
   const pid = m.servicios.nginx!.procesos[1]?.pid ?? m.servicios.nginx!.pid;
-  anota(m, "/var/log/nginx/error.log", `${fechaNginx(m.ahora)} [error] ${pid}#${pid}: *${m.peticiones} ${texto}, client: ${p.cliente ?? "127.0.0.1"}, server: ${s.nombres[0] ?? ""}, request: "${p.metodo} ${p.ruta} HTTP/1.1"${subida ? `, upstream: "${subida}"` : ""}, host: "${p.nombre}"\n`);
+  anota(m, "/var/log/nginx/error.log", `${fechaNginx(m.ahora)} [${grado}] ${pid}#${pid}: *${m.peticiones} ${texto}, client: ${p.cliente ?? "127.0.0.1"}, server: ${s.nombres[0] ?? ""}, request: "${p.metodo} ${p.ruta} HTTP/1.1"${subida ? `, upstream: "${subida}"` : ""}, host: "${p.nombre}"\n`);
 }
 
 const TIPOS: Record<string, string> = { css: "text/css", js: "application/javascript", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp", svg: "image/svg+xml", ico: "image/x-icon", html: "text/html", txt: "text/plain" };
@@ -98,7 +98,7 @@ const avisoWp = (texto: string): string => `<!DOCTYPE html>\n<html lang="es">\n<
 function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string): Respuesta {
   const arriba = `fastcgi://${destino}:`;
   if (!phpEscucha(m, destino)) {
-    errorNginx(m, s, p, `connect() to ${destino} failed (2: No such file or directory) while connecting to upstream`, arriba);
+    errorNginx(m, s, p, `connect() to ${destino} failed (2: No such file or directory) while connecting to upstream`, arriba, "crit");
     return deNginx(m, 502);
   }
   const queja = (texto: string): void => errorNginx(m, s, p, `FastCGI sent in stderr: "${texto}" while reading response header from upstream`, arriba);
@@ -108,7 +108,7 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
     queja(permiso ? `PHP message: PHP Warning:  PHP Request Startup: Failed to open stream: Permission denied in Unknown on line 0Unable to open primary script: ${guion} (Permission denied)` : "Primary script unknown");
     return dePhp(m, permiso ? 403 : 404, permiso ? "Access denied.\n" : "File not found.\n");
   }
-  const roto = primerFallo(m, guion, codigo) ?? ganchoRoto(m, guion);
+  const roto = primerFallo(m, guion, codigo) ?? ganchoRoto(m, guion) ?? funcionRota(m, guion);
   if (roto) {
     queja(`PHP message: PHP ${roto.clase}:  ${roto.mensaje}`);
     return dePhp(m, 500, avisoWp("<p>Ha habido un error crítico en esta web.</p>"), NO_CACHE);
@@ -129,12 +129,13 @@ const raizWordPress = (m: Maquina, guion: string): string | null => {
 const leeO = (m: Maquina, ruta: string): string => { try { return lee(m, "root", ruta); } catch { return ""; } };
 export const rutaTema = (m: Maquina, raiz: string): string => `${raiz}/wp-content/themes/${m.temas[raiz] ?? ""}`;
 
+const rutasPlugins = (m: Maquina, raiz: string): string[] => { try { return lista(m, "www-data", `${raiz}/wp-content/plugins`).filter(([, n]) => n.tipo === "carpeta").map(([n]) => `${raiz}/wp-content/plugins/${n}/${n}.php`); } catch { return []; } };
+
 /** Archivos que PHP carga en cada visita, en el orden de WordPress. El primero que falla detiene todo. */
 function primerFallo(m: Maquina, guion: string, codigo: string): { clase: string; mensaje: string } | null {
   const raiz = raizWordPress(m, guion), cadena: [string, string | null][] = [[guion, codigo]];
   if (raiz) {
-    const plugins = ((): string[] => { try { return lista(m, "www-data", `${raiz}/wp-content/plugins`).filter(([, n]) => n.tipo === "carpeta").map(([n]) => `${raiz}/wp-content/plugins/${n}/${n}.php`); } catch { return []; } })();
-    for (const f of [`${raiz}/wp-config.php`, ...plugins, `${rutaTema(m, raiz)}/functions.php`]) {
+    for (const f of [`${raiz}/wp-config.php`, ...rutasPlugins(m, raiz), `${rutaTema(m, raiz)}/functions.php`]) {
       if (!existe(m, "root", f)) continue;
       try { cadena.push([f, lee(m, "www-data", f)]); } catch { cadena.push([f, null]); }
     }
@@ -154,16 +155,23 @@ function ganchoRoto(m: Maquina, guion: string): { clase: string; mensaje: string
   const raiz = raizWordPress(m, guion);
   if (!raiz || !existe(m, "www-data", `${raiz}/wp-config.php`)) return null;
   const tema = partesPhp(leeO(m, `${rutaTema(m, raiz)}/functions.php`)).activo;
-  const plugins = ((): string => { try { return lista(m, "root", `${raiz}/wp-content/plugins`).map(([n]) => partesPhp(leeO(m, `${raiz}/wp-content/plugins/${n}/${n}.php`)).activo).join("\n"); } catch { return ""; } })();
+  const plugins = rutasPlugins(m, raiz).map((f) => partesPhp(leeO(m, f)).activo).join("\n");
   const codigo = `${plugins}\n${partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo}\n${tema}`;
   const hay = new Set([...codigo.matchAll(/\bfunction\s+&?\s*(\w+)\s*\(/gi)].map((x) => x[1]!.toLowerCase()));
   const tocan = /\/wp-(admin|login)/.test(guion) ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA];
   for (const [, , gancho, , funcion] of codigo.matchAll(/\badd_(?:action|filter)\s*\(\s*(['"])(\w+)\1\s*,\s*(['"])(\w+)\3/g)) {
-    // Las funciones del propio WordPress no están en estos archivos.
-    if (!tocan.includes(gancho!) || hay.has(funcion!.toLowerCase()) || /^(wp_|_wp_|__return_|rest_|print_|feed_|locale_|rel_)/.test(funcion!)) continue;
+    if (!tocan.includes(gancho!) || hay.has(funcion!.toLowerCase()) || existeFuncion(funcion!)) continue;
     return { clase: "Fatal error", mensaje: `Uncaught TypeError: call_user_func_array(): Argument #1 ($callback) must be a valid callback, function "${funcion}" not found or invalid function name in ${raiz}/wp-includes/class-wp-hook.php:324` };
   }
   return null;
+}
+
+/** Una función que no existe, como esc_htm(): PHP no lo nota al leer el archivo, solo cuando llega a esa línea. */
+function funcionRota(m: Maquina, guion: string): { clase: string; mensaje: string } | null {
+  const raiz = raizWordPress(m, guion);
+  if (!raiz || !existe(m, "www-data", `${raiz}/wp-config.php`)) return null;
+  const e = sinDefinir([...rutasPlugins(m, raiz), `${rutaTema(m, raiz)}/functions.php`].map((f) => [f, leeO(m, f)]), /\/wp-(admin|login)/.test(guion) ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA]);
+  return e && { clase: "Fatal error", mensaje: `Uncaught Error: Call to undefined function ${e.nombre}() in ${e.ruta}:${e.linea}` };
 }
 
 /** Portada tal como la montaría el tema. Si el tema no está, WordPress responde 200 con la página vacía. */
@@ -187,7 +195,9 @@ export interface Visita { codigo: number | null; titulo: string; conEstilos: boo
 export function visita(m: Maquina, nombre: string): Visita {
   const r = pide(m, { nombre, puerto: 443, ruta: "/", metodo: "GET", cliente: CLIENTE, agente: "Mozilla/5.0" });
   const saca = (re: RegExp): string => re.exec(r?.cuerpo ?? "")?.[1] ?? "";
-  return { codigo: r?.codigo ?? null, titulo: r?.codigo === 200 ? saca(/<h1>(.*?)<\/h1>/) : "", conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: saca(/class="aviso">(.*?)</), sinBaseDeDatos: /conexión con la base de datos/.test(r?.cuerpo ?? ""), codigoALaVista: r?.codigo === 200 && /^\s*(?!<!DOCTYPE)\S/.test(r.cuerpo) };
+  // Si el tema sale como texto, lo que parezca un aviso es su código fuente.
+  const codigoALaVista = r?.codigo === 200 && /^\s*(?!<!DOCTYPE)\S/.test(r.cuerpo);
+  return { codigo: r?.codigo ?? null, titulo: r?.codigo === 200 ? saca(/<h1>(.*?)<\/h1>/) : "", conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: codigoALaVista ? "" : saca(/class="aviso">(.*?)</), sinBaseDeDatos: /conexión con la base de datos/.test(r?.cuerpo ?? ""), codigoALaVista };
 }
 
 export interface Subida { bien: boolean; mensaje: string }

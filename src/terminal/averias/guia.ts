@@ -18,3 +18,12 @@ export function apuntaEvidencias(a: Averia, m: Maquina, vistas: boolean[], o: He
 /** Un paso está hecho si se vio lo que había que ver y el servidor está como debe. */
 export const pasosHechos = (a: Averia, m: Maquina, vistas: readonly boolean[]): boolean[] =>
   a.pasos.map((p, i) => (!p.evidencia || !!vistas[i]) && (!p.estado || p.estado(m)));
+
+/**
+ * Paso en el que está el jugador, o -1 si no queda ninguno. Quien arregla algo sin haber hecho el diagnóstico no se
+ * queda atascado en él: la guía sigue desde el último arreglo, pero no da por hecho lo que se ha saltado.
+ */
+export function pasoActual(a: Averia, m: Maquina, vistas: readonly boolean[]): number {
+  const hechos = pasosHechos(a, m, vistas), arreglo = a.pasos.reduce((u, p, i) => (p.estado && hechos[i] ? i : u), -1);
+  return hechos.findIndex((h, i) => !h && i > arreglo);
+}

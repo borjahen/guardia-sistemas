@@ -2,7 +2,7 @@ import { leeDato, ponDato, quitaDato } from "../motor/almacen";
 import { tituloExplicacion } from "../motor/ensenanza";
 import { cierraAveria, estado } from "../motor/progreso";
 import { esc } from "../motor/util";
-import { apuntaEvidencias, AVERIAS, hecha, pasosHechos, ponAlDia, type Averia, type Revision } from "../terminal/averias";
+import { apuntaEvidencias, AVERIAS, hecha, pasoActual as pasoDe, pasosHechos, ponAlDia, type Averia, type Revision } from "../terminal/averias";
 import { guardaEditor } from "../terminal/comandos/texto";
 import { completa, sugerencias } from "../terminal/completar";
 import { nuevaSesion, pasaTiempo, type Maquina, type Sesion } from "../terminal/maquina";
@@ -218,7 +218,7 @@ function pulsa(k: string): void {
 }
 
 /* ---------- guía, pistas y revisión ---------- */
-const pasoActual = (): number => pasosHechos(a, P!.m, P!.vistas).indexOf(false);
+const pasoActual = (): number => pasoDe(a, P!.m, P!.vistas);
 const pistasVistas = (i: number): number => Math.max(P!.pistas[i]!, P!.modo === "guiada" ? 1 : 0);
 
 function revisionHTML(r: Revision): string {
