@@ -479,7 +479,7 @@ export const windows: Zona = {
           enunciado: "Dentro de Where-Object { $_.Status -eq 'Running' }, ¿qué es $_?",
           correcta: "El objeto que pasa por la tubería en ese momento",
           falsas: ["Una variable de entorno", "El último error", "El usuario actual"],
-          explicacion: "En PowerShell 7 también puedes escribir $PSItem, que es lo mismo.",
+          explicacion: "También puedes escribir $PSItem, que es lo mismo.",
         },
         {
           id: "win5-12", tipo: "test",
