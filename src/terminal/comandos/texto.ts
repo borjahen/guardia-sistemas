@@ -1,3 +1,4 @@
+import { comprueba, vigila } from "../expresiones";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
 import { bytesDe, ErrorFs, escribe, exigeSitio, ocupa, leeArchivo, normaliza, padreDe, puede, resuelve, une, type Archivo, type Nodo } from "../vfs";
 import { cadaUno, legible, ruta } from "./archivos";
@@ -64,7 +65,7 @@ function expresion(patron: string, o: { extendida: boolean; fija?: boolean; igno
   else if (!o.extendida) t = t.replace(/\\([+?|(){}])|([+?|(){}])/g, (_, esc: string, lit: string) => (esc ?? `\\${lit}`));
   t = t.replace(/\[\[:(\w+):\]\]/g, (x, c: string) => ({ space: "\\s", digit: "\\d", alpha: "[A-Za-z]", alnum: "[A-Za-z0-9]", upper: "[A-Z]", lower: "[a-z]" })[c] ?? x);
   if (o.palabra) t = `\\b(?:${t})\\b`;
-  return new RegExp(t, (o.ignora ? "i" : "") + (o.global ? "g" : ""));
+  return vigila(new RegExp(t, (o.ignora ? "i" : "") + (o.global ? "g" : "")));
 }
 
 const grep: Comando = (p) => {
@@ -73,7 +74,7 @@ const grep: Comando = (p) => {
   const patron = o.get("e") ?? resto.shift();
   if (patron === undefined) { p.err("Modo de empleo: grep [OPCIÓN]... PATRONES [FICHERO]...\nPruebe 'grep --help' para más información."); return 2; }
   let re: RegExp;
-  try { re = expresion(patron, { extendida: o.has("E"), fija: o.has("F"), ignora: o.has("i"), palabra: o.has("w") }); } catch { p.err("grep: la expresión regular no es válida"); return 2; }
+  try { re = expresion(patron, { extendida: o.has("E"), fija: o.has("F"), ignora: o.has("i"), palabra: o.has("w") }); } catch (e) { if (e instanceof NoSimulado) throw e; p.err("grep: la expresión regular no es válida"); return 2; }
   const recursivo = o.has("r") || o.has("R");
   let codigo = 1, fallo = false;
   const fuente: { nombre: string | null; texto: string }[] = [];
@@ -101,7 +102,9 @@ const grep: Comando = (p) => {
   }
   const antes = Number(o.get("B") ?? o.get("C") ?? 0), despues = Number(o.get("A") ?? o.get("C") ?? 0), tope = Number(o.get("m") ?? Infinity);
   for (const f of fuente) {
-    const ls = lineas(f.texto), si = ls.flatMap((l, i) => (re.test(l) !== o.has("v") ? [i] : [])).slice(0, tope);
+    const ls = lineas(f.texto);
+    for (const l of ls) comprueba(re, l);
+    const si = ls.flatMap((l, i) => (re.test(l) !== o.has("v") ? [i] : [])).slice(0, tope);
     if (si.length) codigo = 0;
     const pre = f.nombre !== null && !o.has("h") ? f.nombre : null;
     if (o.has("q")) continue;
@@ -227,9 +230,11 @@ const sed: Comando = (p) => {
     todas.forEach((l0, i) => {
       let l = l0;
       for (const c of ordenes) {
+        if (c.desde instanceof RegExp) comprueba(c.desde, l);
         const n = i + 1, si = c.desde === null || (c.desde instanceof RegExp ? c.desde.test(l) : c.hasta === null ? n === c.desde : n >= c.desde && n <= c.hasta);
         if (!si) continue;
         if (c.que === "d") return;
+        if (c.que === "s") comprueba(c.re!, l);
         if (c.que === "p") sale.push(l); else l = l.replace(c.re!, c.por!);
       }
       if (!o.has("n")) sale.push(l);
@@ -261,6 +266,7 @@ const diff: Comando = (p) => {
   const a = lineas(hay[0]!.texto), b = lineas(hay[1]!.texto);
   if (a.join("\n") === b.join("\n")) return 0;
   if (o.has("q")) { p.sal(`Los ficheros ${x} y ${y} son distintos`); return 1; }
+  if (a.length * b.length > 4_000_000) throw new NoSimulado("Son archivos muy largos y distintos: compararlos enteros no cabe en este simulador. Con diff -q sabes si son iguales.");
   const t = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) t[i]![j] = a[i] === b[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);
   const cambios: { i: number; j: number; q: string[]; n: string[] }[] = [];

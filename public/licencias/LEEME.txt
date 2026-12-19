@@ -21,3 +21,9 @@ Fuentes
 
 Código incluido en la página
   php-parser, BSD de 3 cláusulas. Workbox, MIT.
+
+Gramática de PHP
+  Las tablas con las que la terminal comprueba la sintaxis de PHP salen de la gramática
+  de PHP 8.3.6, y las listas de funciones, clases y constantes, de PHP y de WordPress.
+  This product includes PHP software, freely available from <http://www.php.net/software/>
+  PHP License 3.01, en esta carpeta.

@@ -1,5 +1,6 @@
 import { fechaLs, fechaStat } from "../maquina";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
+import { casaGlob } from "../expresiones";
 import { borra, bytesDe, coloca, comparaNombres, creaCarpeta, duplica, ErrorFs, escribe, existe, libre, lista, modoTexto, nombreDe, normaliza, ocupa, puede, quitable, real, recorre, resuelve, siguenAbiertos, une, type Nodo } from "../vfs";
 
 export const ruta = (p: Proceso, r: string): string => normaliza(r, p.s.cwd);
@@ -370,7 +371,7 @@ const find: Comando = (p) => {
   let maximo = Infinity, minimo = 0, accion = false, codigo = 0, niega = false;
   const juntos: { orden: string[]; rutas: string[] }[] = [];
   const pon = (f: Prueba): void => { const n = niega; niega = false; pruebas.push(n ? (r, x) => !f(r, x) : f); };
-  const comodin = (t: string, i: string): RegExp => new RegExp(`^${t.replace(/[.+^${}()|\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`, `s${i}`);
+  const comodin = (t: string, i: string): { test: (n: string) => boolean } => ({ test: (n) => casaGlob(t, n, i === "i") });
   while (args.length) {
     const a = args.shift()!;
     const v = (): string => { const x = args.shift(); if (x === undefined) throw new FaltaArg(a); return x; };

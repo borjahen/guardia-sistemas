@@ -1,3 +1,4 @@
+import { casaGlob, enrevesada } from "./expresiones";
 import type { Maquina } from "./maquina";
 import { ErrorFs, lee, lista, normaliza, resuelve, type Disco } from "./vfs";
 
@@ -92,11 +93,13 @@ const CONF = "/etc/nginx/nginx.conf";
 /** Lee la configuración del disco con los permisos de `usuario`. Lanza ErrorNginx con el texto exacto del fallo. */
 export function analizaConfiguracion(d: Disco, usuario: string, leidos?: { ruta: string; texto: string }[]): Sitio[] {
   const sitios: Sitio[] = [];
+  let leidosEnTotal = 0;
   let raizHttp: string | null = null, indicesHttp: string[] | null = null, hayEventos = false, limiteHttp: string | undefined;
 
   const falla = (msg: string, archivo: string, linea: number): never => { throw new ErrorNginx(`${msg} in ${archivo}:${linea}`); };
 
   function procesa(archivo: string, m: Marco, profundidad: number, desde?: { archivo: string; linea: number }): void {
+    if (++leidosEnTotal > 300) throw new ErrorNginx(`open() "${archivo}" failed (24: Too many open files)${desde ? ` in ${desde.archivo}:${desde.linea}` : ""}`);
     if (profundidad > 10) throw new ErrorNginx(`too many includes in ${archivo}`);
     let texto: string;
     try { texto = lee(d, usuario, archivo); } catch (e) {
@@ -227,9 +230,8 @@ export function analizaConfiguracion(d: Disco, usuario: string, leidos?: { ruta:
 function expandeInclude(d: Disco, usuario: string, ruta: string): string[] {
   if (!/[*?]/.test(ruta)) return [ruta];
   const corte = ruta.lastIndexOf("/"), carpeta = ruta.slice(0, corte) || "/";
-  const re = new RegExp(`^${ruta.slice(corte + 1).replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
   try {
-    return lista(d, usuario, carpeta).map(([n]) => n).filter((n) => re.test(n) && !n.startsWith(".")).sort().map((n) => `${carpeta}/${n}`)
+    return lista(d, usuario, carpeta).map(([n]) => n).filter((n) => casaGlob(ruta.slice(corte + 1), n) && !n.startsWith(".")).sort().map((n) => `${carpeta}/${n}`)
       .filter((r) => { try { return resuelve(d, usuario, r).nodo.tipo !== "carpeta"; } catch { return true; } });
   } catch { return []; }
 }
@@ -248,5 +250,5 @@ export function ubicacionPara(s: Sitio, ruta: string): Ubicacion | null {
   if (exacta) return exacta;
   const prefijo = s.ubicaciones.filter((u) => (u.modo === "" || u.modo === "^~") && ruta.startsWith(u.patron)).sort((a, b) => b.patron.length - a.patron.length)[0] ?? null;
   if (prefijo?.modo === "^~") return prefijo;
-  return s.ubicaciones.find((u) => u.modo.startsWith("~") && new RegExp(u.patron, u.modo === "~*" ? "i" : "").test(ruta)) ?? prefijo;
+  return s.ubicaciones.find((u) => u.modo.startsWith("~") && !(ruta.length > 24 && enrevesada(u.patron)) && new RegExp(u.patron, u.modo === "~*" ? "i" : "").test(ruta)) ?? prefijo;
 }

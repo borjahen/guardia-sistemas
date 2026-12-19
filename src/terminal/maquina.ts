@@ -134,5 +134,8 @@ export function anota(m: Maquina, ruta: string, linea: string, quien = "nginx", 
   } catch { /* el registro ya no está */ }
 }
 
+/** La de las tres bases de datos, que es inventada. */
+export const CLAVE_BD = "simulada-no-es-real";
+
 /* ---------- direcciones del servidor ---------- */
 export const IP_PUBLICA = "203.0.113.20", IP_PRIVADA = "10.0.0.5";

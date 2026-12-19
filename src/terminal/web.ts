@@ -1,7 +1,7 @@
-import { anota, anyoMes, fechaAcceso, fechaHttp, fechaNginx, fechaPhp, type Maquina } from "./maquina";
+import { anota, anyoMes, fechaAcceso, fechaHttp, fechaNginx, fechaPhp, CLAVE_BD, type Maquina } from "./maquina";
 import { sitioPara, ubicacionPara, type Sitio } from "./nginx";
 import { activoPhp, diceError, revisaPhp } from "./php";
-import { analiza, type Analisis, type AvisoPhp } from "./php-ejecucion";
+import { analiza, HUECO, type Analisis, type AvisoPhp, type Valor } from "./php-ejecucion";
 import { activo, phpEscucha } from "./servicios";
 import { anexa, bytesDe, creaCarpeta, ErrorFs, escribe, existe, lee, libre, lista, normaliza, resuelve, type Nodo } from "./vfs";
 
@@ -129,10 +129,13 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
   const raiz = raizWp;
   if (!raiz) return dePhp(m, 200, "");
   // Sin un registro propio de WordPress, los avisos van por el mismo camino que los errores: PHP se los pasa a nginx.
-  const avisos = hace ? lineasDe(hace.avisos) : [];
-  if (avisos.length) { if (log?.archivo) apuntaDepuracion(m, log.archivo, avisos); else quejas(m, s, p, arriba, avisos); }
+  if (hace?.avisos.length) { if (log?.archivo) apuntaDepuracion(m, log.archivo, lineasDe(hace.avisos), pesoDe(hace.avisos)); else quejas(m, s, p, arriba, lineasDe(hace.avisos)); }
   if (!existe(m, "www-data", `${raiz}/wp-config.php`)) return dePhp(m, 302, "", [["Location", `https://${p.nombre}/wp-admin/setup-config.php`]]);
-  if (!activo(m, "mysql") || !existe(m, "root", `/var/lib/mysql/${constante(activoPhp(leeO(m, `${raiz}/wp-config.php`)), "DB_NAME") ?? ""}`)) return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
+  const cuenta = base(m, raiz);
+  if (cuenta === "mal") return dePhp(m, 500, avisoWp("<h1>Error al establecer una conexión con la base de datos</h1>"), NO_CACHE);
+  if (cuenta === "prefijo") return dePhp(m, 500, avisoWp("<p><strong>Error:</strong> <code>$table_prefix</code> en <code>wp-config.php</code> solo puede contener números, letras y guiones bajos.</p>"), NO_CACHE);
+  // Con otro prefijo, WordPress no encuentra sus tablas y cree que es una instalación nueva.
+  if (cuenta === "vacia") return dePhp(m, 302, "", [...NO_CACHE, ["Location", `https://${p.nombre}/wp-admin/install.php`]]);
   // MySQL no da error cuando no puede escribir: se queda esperando a que alguien libere espacio, y nginx se cansa antes.
   if (p.metodo === "POST" && libre(m, "mysql") < 4) {
     errorNginx(m, s, p, "upstream timed out (110: Connection timed out) while reading response header from upstream", arriba.slice(0, -1));
@@ -144,21 +147,33 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
   return dePhp(m, 200, aLaVista + (hace ? portada(m, raiz, p.nombre, hace) : ""), [["Link", `<https://${p.nombre}/wp-json/>; rel="https://api.w.org/"`]]);
 }
 
-/** Valor de una constante de wp-config.php, o null si no está. Manda la primera, como en PHP. */
-function constante(config: string, nombre: string): string | null {
-  const v = new RegExp(`\\bdefine\\s*\\(\\s*['"]${nombre}['"]\\s*,\\s*(.+?)\\s*\\)\\s*;`).exec(config)?.[1];
-  return v === undefined ? null : v.replace(/^(['"])(.*)\1$/, "$2");
+/** Constantes y variables que deja wp-config.php. */
+const configuracion = (m: Maquina, raiz: string): Analisis => analiza({ archivos: [`${raiz}/wp-config.php`], ganchos: [], raiz, tema: rutaTema(m, raiz), esAdmin: false, lee: (r) => { try { return lee(m, "www-data", r); } catch { return null; } } });
+/** Qué encuentra WordPress al conectar con la base de datos. Lo que no se puede saber se da por bueno. */
+function base(m: Maquina, raiz: string): "bien" | "mal" | "prefijo" | "vacia" {
+  if (!activo(m, "mysql")) return "mal";
+  const { constantes: c, globales, seguro } = configuracion(m, raiz), v = (n: string): Valor => (c.has(n) ? c.get(n) : "");
+  const nombre = v("DB_NAME"), usuario = v("DB_USER"), clave = v("DB_PASSWORD"), sitio = v("DB_HOST"), distinto = (x: Valor, vale: boolean): boolean => x !== undefined && !vale;
+  if (distinto(nombre, nombre !== "" && existe(m, "root", `/var/lib/mysql/${String(nombre)}`)) || distinto(usuario, nombre === undefined || usuario === nombre) || distinto(clave, clave === CLAVE_BD) || distinto(sitio, /^(localhost|127\.0\.0\.1)(:3306)?$/.test(String(sitio)))) return "mal";
+  const prefijo = globales.get("table_prefix");
+  if (typeof prefijo === "string") return /[^a-z0-9_]/i.test(prefijo) ? "prefijo" : prefijo === "wp_" ? "bien" : "vacia";
+  return seguro && !/\$table_prefix\b/.test(activoPhp(leeO(m, `${raiz}/wp-config.php`))) ? "vacia" : "bien";
 }
-const VERDAD = (v: string | null): boolean => v !== null && !/^(false|0|null|)$/i.test(v);
 export interface Depuracion { /** Archivo en el que WordPress apunta los avisos, o null si no tiene uno propio. */ archivo: string | null; enPantalla: boolean }
 /** Qué hace WordPress con los avisos de PHP, según su wp-config.php. Como wp_debug_mode(). */
 export function depuracion(m: Maquina, raiz: string): Depuracion {
-  const config = activoPhp(leeO(m, `${raiz}/wp-config.php`)), si = VERDAD(constante(config, "WP_DEBUG")), log = constante(config, "WP_DEBUG_LOG"), ve = constante(config, "WP_DEBUG_DISPLAY");
-  return { archivo: si && VERDAD(log) ? (/^(true|1)$/i.test(log!) ? `${raiz}/wp-content/debug.log` : log!) : null, enPantalla: si && (ve === null || VERDAD(ve)) };
+  const { constantes: c } = configuracion(m, raiz), si = VERDAD(c.get("WP_DEBUG")), log = c.get("WP_DEBUG_LOG"), ve = c.get("WP_DEBUG_DISPLAY"), t = log === true ? "true" : typeof log === "string" || typeof log === "number" ? String(log) : "";
+  return { archivo: !si || !t ? null : /^(true|1)$/i.test(t) ? `${raiz}/wp-content/debug.log` : typeof log === "string" ? normaliza(t, raiz) : null, enPantalla: si && (!c.has("WP_DEBUG_DISPLAY") || VERDAD(ve)) };
 }
+/** Como un if de PHP: un texto solo es falso si está vacío o es "0". «'false'», entre comillas, es verdadero. */
+const VERDAD = (v: Valor): boolean => v !== undefined && !!v && v !== "0";
 /** Avisos de PHP que da el código de la web en cada visita. */
-export const avisosPhp = (m: Maquina, raiz: string): AvisoPhp[] => ejecucion(m, raiz, `${raiz}/index.php`).avisos;
-const lineasDe = (avisos: AvisoPhp[]): string[] => avisos.flatMap((a) => Array.from({ length: a.veces }, () => `PHP Warning:  ${a.mensaje} in ${a.ruta} on line ${a.linea}`));
+export const avisosPhp = (m: Maquina, raiz: string): { avisos: AvisoPhp[]; seguro: boolean } => ejecucion(m, raiz, `${raiz}/index.php`);
+const lineaDe = (a: AvisoPhp): string => `PHP Warning:  ${a.mensaje} in ${a.ruta} on line ${a.linea}`;
+/** Las líneas de los avisos, hasta un tope: un bucle largo puede dar millones. */
+const lineasDe = (avisos: AvisoPhp[], tope = 600): string[] => avisos.flatMap((a) => Array.from({ length: Math.min(a.veces, Math.ceil(tope / avisos.length)) }, () => lineaDe(a)));
+/** Bytes de todas ellas en el registro de WordPress, con su fecha delante. */
+const pesoDe = (avisos: AvisoPhp[]): number => avisos.reduce((t, a) => t + a.veces * (28 + lineaDe(a).length), 0);
 /**
  * Varios avisos de una misma visita en el registro de nginx. Junta en una línea los que lee de una vez, y corta cada
  * línea a los 2048 bytes; los últimos llegan sueltos. Es lo que hace nginx 1.24 con el PHP-FPM 8.3 de Ubuntu.
@@ -171,18 +186,21 @@ function quejas(m: Maquina, s: Sitio, p: Peticion, arriba: string, lineas: strin
 }
 const GUARDA = 40;
 /** Añade líneas al registro de depuración. PHP lo abre y lo cierra cada vez, y lo crea si no está. Solo se conserva el final. */
-function apuntaDepuracion(m: Maquina, archivo: string, lineas: string[]): void {
+function apuntaDepuracion(m: Maquina, archivo: string, lineas: string[], peso = 0): void {
   const hora = fechaPhp(m.ahora), bloque = lineas.map((l) => `[${hora}] ${l}\n`).join("");
   try {
     if (!existe(m, "www-data", archivo)) escribe(m, "www-data", archivo, "", m.ahora);
     const n = resuelve(m, "www-data", archivo).nodo;
     if (n.tipo !== "archivo" || !anexa(m, "www-data", n, bloque, m.ahora)) return;
     const todas = n.texto.split("\n"), sobran = todas.slice(0, -GUARDA - 1).join("\n");
+    // Lo que pesa de más respecto a las líneas escritas también ocupa, hasta llenar el disco.
+    const mas = Math.min(peso - bloque.length, libre(m, "www-data") * 1024);
+    if (mas > 0) n.oculto = (n.oculto ?? 0) + mas;
     if (sobran) { n.oculto = (n.oculto ?? 0) + sobran.length + 1; n.texto = n.texto.slice(sobran.length + 1); }
   } catch { /* sin permiso o sin sitio: la línea se pierde */ }
 }
 /** Bytes que una visita añade al registro de depuración de WordPress. 0 si no apunta nada en él. */
-export const crecePorVisita = (m: Maquina, raiz: string): number => (depuracion(m, raiz).archivo ? lineasDe(avisosPhp(m, raiz)).reduce((t, l) => t + 28 + l.length, 0) : 0);
+export const crecePorVisita = (m: Maquina, raiz: string): number => (depuracion(m, raiz).archivo ? pesoDe(avisosPhp(m, raiz).avisos) : 0);
 
 const raizWordPress = (m: Maquina, guion: string): string | null => {
   for (let r = guion.slice(0, guion.lastIndexOf("/")); r.length > 1; r = r.slice(0, r.lastIndexOf("/"))) if (existe(m, "root", `${r}/wp-load.php`)) return r;
@@ -222,7 +240,6 @@ function ejecucion(m: Maquina, raiz: string, guion: string): Analisis {
   });
 }
 
-const HUECO = "<!-- Simulador: aquí va lo que pinta tu función, que este simulador no sabe calcular. -->";
 /** Portada tal como la montaría el tema. Si el tema no está, WordPress responde 200 con la página vacía. */
 function portada(m: Maquina, raiz: string, nombre: string, hace: Analisis): string {
   const tema = rutaTema(m, raiz);

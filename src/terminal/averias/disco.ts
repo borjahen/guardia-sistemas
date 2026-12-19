@@ -88,11 +88,12 @@ export const disco: Averia = {
     const d = depuracion(m, RAIZ), crece = crecePorVisita(m, RAIZ);
     if (atrapado) avisos.unshift(atrapado);
     else if (!haySitio(m)) avisos.unshift(`Cabe una foto, pero el disco está al ${ocupacion(m)} %: volverá a llenarse enseguida. Lo que más ocupa sigue ahí.`);
-    if (crece) avisos.unshift(`Has hecho sitio, pero la causa sigue ahí: WordPress apunta ${Math.round(crece / 1024)} KB en ${d.archivo!.split("/").pop()} con cada visita. Dentro de un tiempo el disco se volverá a llenar.`);
+    if (crece) avisos.unshift(`Has hecho sitio, pero la causa sigue ahí: WordPress apunta ${crece < 1024 ? "menos de 1 KB" : `${Math.round(crece / 1024)} KB`} en ${d.archivo!.split("/").pop()} con cada visita. Dentro de un tiempo el disco se volverá a llenar.`);
     if (visita(structuredClone(m), WEB).avisosALaVista) avisos.unshift("Ahora los avisos de PHP salen en la propia web, a la vista de los visitantes.");
     const limpia = !avisos.length;
-    if (limpia && d.archivo) avisos.push("Has corregido el plugin, así que el registro ya no crece. Aun así, la depuración sigue activada: en una web publicada conviene quitarla, porque cualquiera puede leer wp-content/debug.log desde el navegador.");
-    else if (limpia && avisosPhp(m, RAIZ).length) avisos.push("debug.log ya no crece, pero los avisos del plugin siguen llegando a /var/log/nginx/error.log. Ese registro no llenará el disco, porque Ubuntu lo parte y lo comprime cada día. Lo que de verdad los quita es corregir el plugin: avisa a quien lo mantiene.");
+    if (limpia && d.archivo && !avisosPhp(m, RAIZ).seguro) avisos.push("En las visitas de prueba debug.log no ha crecido, pero el simulador no ha podido seguir todo el código. En un servidor real lo comprobarías con tail al cabo de un rato. Además, la depuración sigue activada: en una web publicada conviene quitarla, porque cualquiera puede leer wp-content/debug.log desde el navegador.");
+    else if (limpia && d.archivo) avisos.push("Has corregido el plugin, así que el registro ya no crece. Aun así, la depuración sigue activada: en una web publicada conviene quitarla, porque cualquiera puede leer wp-content/debug.log desde el navegador.");
+    else if (limpia && avisosPhp(m, RAIZ).avisos.length) avisos.push("debug.log ya no crece, pero los avisos del plugin siguen llegando a /var/log/nginx/error.log. Ese registro no llenará el disco, porque Ubuntu lo parte y lo comprime cada día. Lo que de verdad los quita es corregir el plugin: avisa a quien lo mantiene.");
     return { bien: true, limpia, resultado: s.mensaje, avisos };
   },
   pasos: [

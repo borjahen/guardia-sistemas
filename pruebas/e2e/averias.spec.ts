@@ -230,3 +230,21 @@ test("el MX se restaura pegando lo que enseña el panel, y las fichas solo ofrec
   await expect(page.locator("#dns .dcambios li").first()).toHaveText("Cambiado: MX @ → 10 mail.otro.example (TTL 3600)  ⇒  MX @ → 10 mx.correo.example (TTL 3600)");
   await sinDesborde(page);
 });
+
+test("un archivo mal escrito se rechaza como en PHP, y uno a medias no bloquea la pestaña (V-01, V-02)", async ({ page }) => {
+  await page.goto("./");
+  await page.locator("#bAverias").click();
+  await page.locator('[data-a="error500"][data-m="solo"]').click();
+  await page.locator("#vYa").click();
+  const orden2 = async (l: string): Promise<void> => { await page.locator("#tIn").fill(l); await page.locator("#tIn").press("Enter"); };
+  const F = "/var/www/panaderia-sol.es/wp-content/themes/sol/functions.php";
+  for (const [de, a, dice] of [["las 14:00.'\n", "las 14:00.';\n", "No syntax errors"], ["'sol_aviso_navidad' );\n", "'sol_aviso_navidad' )\n", "unexpected end of file"], ["'sol_aviso_navidad' )\n", "'sol_aviso_navidad' );\nenum", "unexpected end of file"]] as const) {
+    await orden2(`sudo nano ${F}`);
+    await edita(page, de, a);
+    await orden2("clear");
+    await orden2(`php -l ${F}`);
+    await expect(pantalla(page)).toContainText(dice);
+    await prueba(page);
+    await expect(page.locator(".revis")).toContainText(dice === "No syntax errors" ? "Avería resuelta" : "Todavía no");
+  }
+});

@@ -1,6 +1,7 @@
 import { COMANDOS } from "./comandos";
 import { registraLanzador } from "./comandos/archivos";
 import { EN_LINUX } from "./conocidos";
+import { casaGlob } from "./expresiones";
 import { pasaTiempo, type Maquina, type Sesion } from "./maquina";
 import { FaltaValor, NoSimulado, type Efecto, type Proceso, type Trozo } from "./proceso";
 import { comparaNombres, ErrorFs, escribe, lee, leeArchivo, lista, normaliza } from "./vfs";
@@ -69,11 +70,14 @@ function trocea(linea: string): Ficha[] {
 const literal = (ps: Pieza[]): string => ps.map((p) => p.texto).join("");
 
 /** {a,b} sin comillas: copia{,.bak} → copia copia.bak */
-function llaves(ps: Pieza[]): Pieza[][] {
+function llaves(ps: Pieza[], cuenta = { n: 0 }): Pieza[][] {
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i]!, m = p.citada ? null : /^(.*?)\{([^{}]*,[^{}]*)\}(.*)$/s.exec(p.texto);
     if (!m) continue;
-    return m[2]!.split(",").flatMap((op) => llaves([...ps.slice(0, i), { ...p, texto: m[1]! + op + m[3]! }, ...ps.slice(i + 1)]));
+    return m[2]!.split(",").flatMap((op) => {
+      if (++cuenta.n > 5000) throw new NoSimulado("Esas llaves darían miles de palabras, y este simulador no llega a tanto.");
+      return llaves([...ps.slice(0, i), { ...p, texto: m[1]! + op + m[3]! }, ...ps.slice(i + 1)], cuenta);
+    });
   }
   return [ps];
 }
@@ -108,7 +112,7 @@ function comodines(m: Maquina, s: Sesion, ps: Pieza[]): string[] {
     const suelta = parte.replace(/\\(.)/g, "$1"), magia = /(^|[^\\])([*?]|\[[^\]]+\])/.test(parte);
     const junta = (b: string, n: string): string => (b === "" || b.endsWith("/") ? b + n : `${b}/${n}`);
     if (!magia) { hay = hay.map((b) => junta(b, suelta)); continue; }
-    const re = new RegExp(`^${parte.replace(/\\(.)|([.+^${}()|])|(\*)|(\?)/g, (_, esc: string, raro: string, todo: string) => (esc ? `\\${esc}` : raro ? `\\${raro}` : todo ? ".*" : "."))}$`);
+    const re = { test: (n: string): boolean => casaGlob(parte, n) };
     hay = hay.flatMap((b) => {
       try { return lista(m, s.usuario, normaliza(b || ".", s.cwd)).map(([n]) => n).filter((n) => re.test(n) && (parte.startsWith(".") || !n.startsWith("."))).map((n) => junta(b, n)); } catch { return []; }
     });
@@ -215,9 +219,10 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
       }
     }
     if (!o.args.length) return;
-    let lleno = false;
+    let lleno = false, escrito = 0;
     const aArchivo = (r: Redireccion, t: string): void => {
       if (r.destino === "/dev/null" || lleno) return;
+      if ((escrito += t.length) > 5_000_000) throw new NoSimulado("Ese archivo se haría enorme, y este simulador no llega a tanto.");
       try { escribe(m, s.usuario, normaliza(r.destino, s.cwd), t, m.ahora, { anade: true }); } catch (e) {
         if (!(e instanceof ErrorFs) || e.codigo !== "ENOSPC") throw e;
         if (!lleno) sale.push({ canal: 2, texto: `${o.args[0] === "echo" ? "bash: " : ""}${o.args[0]}: error de escritura: ${e.message}\n` });
@@ -253,6 +258,7 @@ export function ejecuta(m: Maquina, s: Sesion, linea: string): Resultado {
   if (s.historial.at(-1) !== texto) s.historial.push(texto);
   pasaTiempo(m, 7);
   try {
+    if (texto.length > 20_000) throw new NoSimulado("Esa orden es larguísima: este simulador no llega a tanto. Si era el contenido de un archivo, pégalo en el editor: nano ARCHIVO.");
     let grupo: Ficha[] = [], enlace = ";";
     const corre = (): void => {
       const toca = enlace === ";" || (enlace === "&&" ? s.salida === 0 : s.salida !== 0);
