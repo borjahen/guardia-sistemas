@@ -1,3 +1,4 @@
+import { nivelDe, NIVELES } from "../motor/ayuda";
 import { ZONA } from "../motor/indice";
 import { avanceLeccion, claseLed, dominioZona } from "../motor/progreso";
 import { esc, porcentaje } from "../motor/util";
@@ -24,6 +25,6 @@ export function pintaZona(): void {
   $("#lessons").innerHTML = z.lecciones.map((l) => {
     const a = avanceLeccion(l), led = claseLed(a);
     const txt = !a.vistos ? "Sin empezar" : led === "s3" ? "Dominada" : porcentaje(a.dominio);
-    return `<li><button class="les" data-l="${l.id}"><i class="led ${led}"></i><b>${esc(l.nombre)}</b><span class="st">${txt}<br>${a.total} retos</span><small>${esc(l.descripcion)}</small><span class="bar"><i style="width:${Math.round(a.dominio * 100)}%"></i></span></button></li>`;
+    return `<li><button class="les" data-l="${l.id}"><i class="led ${led}"></i><b>${esc(l.nombre)}</b><span class="st">${txt}<br>${a.vistos ? NIVELES[nivelDe(l.id)] : `${a.total} retos`}</span><small>${esc(l.descripcion)}</small><span class="bar"><i style="width:${Math.round(a.dominio * 100)}%"></i></span></button></li>`;
   }).join("");
 }

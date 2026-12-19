@@ -5,6 +5,8 @@ interface RetoBase {
   /** Identificador estable: lección y número de orden. No cambia aunque se corrija el texto. */
   id: string;
   enunciado: string;
+  /** Explicaciones que hacen falta además de las que se detectan en el texto. */
+  requiere?: string[];
 }
 
 export interface RetoTest extends RetoBase {
@@ -101,3 +103,17 @@ export interface Ficha {
   ojo?: string;
   ayuda?: string;
 }
+
+/** Lo que se añade a una ficha para presentarla. Sin ficha (claves «op:»), título y «hace» son obligatorios. */
+export interface Muestra {
+  titulo?: string;
+  hace?: string;
+  /** Para qué se usa en el trabajo. */
+  trabajo: string;
+  /** Comandos con su salida. Salida vacía: el comando no dice nada. */
+  ejemplo: [comando: string, salida: string][];
+  mirar: string;
+}
+
+/** Lo que se enseña antes de preguntar por un comando. */
+export type Explicacion = Muestra & { hace: string };

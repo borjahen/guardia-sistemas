@@ -3,13 +3,10 @@ import { desglosa, fichasDeReto, partesSobrantes } from "../src/motor/desglose";
 import { RETO } from "../src/motor/indice";
 import * as progreso from "../src/motor/progreso";
 import { rondaDiaria, rondaLeccion, simulacro } from "../src/motor/sesiones";
+import { progresoVacio } from "./almacen";
 import { aIP, aNumero, difusion, generaSubred, mascaraTexto, red } from "../src/motor/subredes";
 
-beforeEach(() => {
-  const m = new Map<string, string>();
-  vi.stubGlobal("localStorage", { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) });
-  progreso.cargar();
-});
+beforeEach(progresoVacio);
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("subredes", () => {

@@ -70,7 +70,7 @@
       <div class="actions">
         <button class="big primary" id="bDaily">Guardia diaria<small id="dailyS">10 retos: repasos de hoy y temas nuevos de lo que toca</small></button>
         <button class="big" id="bFails">Repasar fallos<small id="failsS">Lo que fallaste hace poco</small></button>
-        <button class="big" id="bSubnet">Subredes sin fin<small>Calcula red, difusión y hosts, con vista en binario</small></button>
+        <button class="big" id="bSubnet">Subredes sin fin<small>Calcula red, difusión y hosts, con la vista en binario mientras te haga falta</small></button>
         <button class="big" id="bExam">Simulacro tipo test<small>20 preguntas en 24 minutos; los fallos restan</small></button>
         <button class="big" id="bMan">Manual de bolsillo<small>Fichas de cada comando y cómo pedir ayuda a la terminal</small></button>
       </div>
@@ -132,11 +132,12 @@
 <section id="play" hidden>
   <div class="pbar"><button class="x" id="pClose" aria-label="Salir al menú">×</button><div class="prog"><i id="pFill"></i></div><span id="pTimer" hidden></span><span id="pCount"></span></div>
   <div class="pbody" id="pBody"><div class="pin">
-    <p class="kind"><i></i><span id="pKind"></span></p>
+    <p class="kind"><i></i><span id="pKind"></span><span class="nivel" id="pNivel" hidden></span></p>
     <h3 id="pQ"></h3>
+    <div id="pRec" hidden></div>
     <div id="pArea" class="pin" style="gap:14px;width:100%"></div>
   </div></div>
-  <div class="pfoot"><div class="in"><button class="btn" id="pMan" hidden>Manual</button><button class="btn" id="pHint">Pista</button><button class="btn primary" id="pCheck" disabled>Comprobar</button></div></div>
+  <div class="pfoot"><div class="in"><button class="btn" id="pMan" hidden>Manual</button><button class="btn" id="pHint">Pista</button><button class="btn" id="pKnow" hidden>Ya lo conozco</button><button class="btn primary" id="pCheck" disabled>Comprobar</button></div></div>
   <div class="sheet" id="pSheet" hidden><div class="in"><h4 id="sTitle"></h4><div id="sBody" class="pin" style="gap:10px;width:100%"></div><div class="smore" id="sMore"></div><button class="btn primary" id="sNext">Continuar</button></div></div>
 </section>
 

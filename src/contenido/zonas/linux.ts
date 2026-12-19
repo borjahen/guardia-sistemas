@@ -413,6 +413,7 @@ export const linux: Zona = {
         },
         {
           id: "lx3-11", tipo: "parejas",
+          requiere: ["op:tuberia", "op:redireccion"],
           enunciado: "Empareja cada símbolo con lo que hace.",
           parejas: [
             [">", "Crea o machaca el archivo"],
@@ -432,6 +433,7 @@ export const linux: Zona = {
       retos: [
         {
           id: "lx4-01", tipo: "test",
+          requiere: ["chmod"],
           enunciado: "¿Qué permisos son 750?",
           correcta: "rwxr-x---",
           falsas: ["rwxrwx---", "rw-r-----", "rwxr-xr-x"],
@@ -439,6 +441,7 @@ export const linux: Zona = {
         },
         {
           id: "lx4-02", tipo: "test",
+          requiere: ["chmod"],
           enunciado: "Un archivo tiene -rw-r-----. ¿Cuánto es en octal?",
           correcta: "640",
           falsas: ["644", "600", "750"],

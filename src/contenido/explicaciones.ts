@@ -1,0 +1,178 @@
+import type { Explicacion } from "./tipos";
+
+/**
+ * Explicaciones escritas a mano: lo que se enseña antes de preguntar por un comando.
+ * Cubren Linux básico y tres ideas de la shell (claves «op:»). El resto se genera desde las fichas.
+ */
+export const EXPLICACIONES: Record<string, Explicacion> = {
+  /* ---------- Moverse y mirar archivos ---------- */
+  pwd: {
+    hace: "Dice en qué carpeta estás. Son las iniciales de «print working directory», imprime la carpeta de trabajo.",
+    trabajo: "En un servidor no hay explorador de archivos que te enseñe dónde estás. Antes de borrar o copiar algo, pwd te confirma que estás en la web del cliente correcto y no en la de al lado.",
+    ejemplo: [["pwd", "/var/www/panaderia/wp-content"]],
+    mirar: "Es una ruta absoluta: empieza por / (la raíz del disco) y cada / siguiente entra en una carpeta más.",
+  },
+  ls: {
+    hace: "Lista lo que hay en una carpeta. Con -l da los detalles de cada archivo y con -a enseña también los ocultos, que son los que empiezan por un punto.",
+    trabajo: "Es como abrir una carpeta en tu cliente de FTP. En una web lo usarás para ver si está el .htaccess o el .env (son ocultos), quién es el dueño de uploads o qué archivo cambió ayer.",
+    ejemplo: [["ls -l", "total 20\n-rw-r--r-- 1 www-data www-data  405 dic  2 10:05 index.php\n-rw-r----- 1 www-data www-data 3120 dic  2 10:07 wp-config.php\ndrwxr-xr-x 6 www-data www-data 4096 dic 18 09:12 wp-content"]],
+    mirar: "Primera letra: d es carpeta y - es archivo. Después vienen los permisos, el dueño, el grupo, el tamaño en bytes, la fecha del último cambio y el nombre. Si algo no se puede leer o escribir, la pista está en el dueño y los permisos.",
+  },
+  cd: {
+    hace: "Te mueve a otra carpeta. Si la ruta empieza por / parte de la raíz del disco; si no, parte de donde estás.",
+    trabajo: "Es lo primero que haces al entrar en un servidor: ir a la carpeta de la web. Así después escribes rutas cortas, como wp-config.php, en vez de la ruta entera.",
+    ejemplo: [["cd /var/www/panaderia", ""], ["cd wp-content", ""], ["pwd", "/var/www/panaderia/wp-content"]],
+    mirar: "cd no responde nada cuando va bien: el cambio se ve en el prompt (el texto que hay antes de donde escribes) o con pwd. «cd ..» sube un nivel, «cd -» vuelve a la carpeta anterior y «~» es tu carpeta personal.",
+  },
+  cat: {
+    hace: "Enseña en pantalla el contenido completo de un archivo de texto.",
+    trabajo: "Para mirar rápido un archivo corto sin abrir un editor: un .htaccess, una configuración o un wp-config.php. Como solo lee, no puedes estropear nada.",
+    ejemplo: [["cat .htaccess", "# BEGIN WordPress\nRewriteEngine On\nRewriteBase /\nRewriteRule ^index\\.php$ - [L]\n# END WordPress"]],
+    mirar: "Sale todo de golpe. Si el archivo es largo, como un log, solo verás el final: usa less para leerlo por páginas o tail para las últimas líneas. Si el nombre tiene espacios, ponlo entre comillas.",
+  },
+  less: {
+    hace: "Abre un archivo largo y te deja leerlo por páginas, sin cargarlo entero.",
+    trabajo: "Para leer un log o una configuración larga con calma. Abre al momento archivos de gigas que colgarían un editor normal.",
+    ejemplo: [["less /var/log/syslog", "2026-12-18T09:58:01+00:00 srv01 systemd[1]: Starting nginx.service…\n2026-12-18T09:58:01+00:00 srv01 systemd[1]: Started nginx.service…\n/var/log/syslog"]],
+    mirar: "Abajo queda el nombre del archivo: estás dentro de less, no en la shell. Espacio avanza, b retrocede, /palabra busca, n salta a la siguiente y q sale.",
+  },
+  file: {
+    hace: "Dice de qué tipo es un archivo mirando lo que tiene dentro, sin fiarse de la extensión.",
+    trabajo: "Un cliente sube «foto.jpg» y no se ve: file te dice si de verdad es una imagen. También delata archivos PHP disfrazados de imagen, algo típico en una web infectada.",
+    ejemplo: [["file foto.jpg logo.png", "foto.jpg: PHP script, ASCII text\nlogo.png: PNG image data, 512 x 512, 8-bit/color RGBA, non-interlaced"]],
+    mirar: "Lo que va detrás de los dos puntos. «ASCII text» se puede leer con cat; «data» es un binario que no reconoce. Aquí, una supuesta foto es en realidad código PHP.",
+  },
+  mkdir: {
+    hace: "Crea carpetas. Con -p crea de una vez toda la ruta, también las carpetas intermedias que falten.",
+    trabajo: "Para preparar la carpeta de una web nueva o de unas copias. En scripts se usa siempre con -p porque no da error si la carpeta ya existe.",
+    ejemplo: [["mkdir -p copias/2026/12", ""], ["ls copias/2026", "12"]],
+    mirar: "Si va bien no dice nada. Sin -p se quejaría: «mkdir: no se puede crear el directorio «copias/2026/12»: No existe el archivo o el directorio», porque copias/2026 todavía no existe.",
+  },
+  rm: {
+    hace: "Borra archivos. Con -r (recursivo) borra también carpetas con todo lo que tienen dentro.",
+    trabajo: "Para quitar un plugin roto, copias viejas o archivos temporales. En un servidor no hay papelera: lo que borras con rm no se recupera si no tienes copia.",
+    ejemplo: [["ls", "copia-vieja  index.php  wp-content"], ["rm -r copia-vieja", ""], ["ls", "index.php  wp-content"]],
+    mirar: "rm no pregunta ni confirma. Antes de pulsar Intro, revisa la ruta letra a letra; con -i te pregunta archivo por archivo. «--» sirve para decir «se acabaron las opciones», por si un nombre empieza por guion.",
+  },
+  which: {
+    hace: "Dice qué programa se ejecuta cuando escribes un comando, con su ruta completa.",
+    trabajo: "Has instalado PHP 8.3, pero el servidor sigue usando otra versión. which te dice qué php está ganando.",
+    ejemplo: [["which php", "/usr/bin/php"], ["echo $PATH", "/usr/local/bin:/usr/bin:/bin"]],
+    mirar: "La shell busca los programas en las carpetas del PATH, de izquierda a derecha, y ejecuta el primero que encuentra. Con which -a ves todas las coincidencias. Si no responde nada, ese programa no está en el PATH.",
+  },
+
+  /* ---------- Leer logs ---------- */
+  head: {
+    hace: "Enseña el principio de un archivo: 10 líneas, o las que pidas con -n.",
+    trabajo: "Para ver qué forma tiene un archivo grande sin abrirlo entero: las columnas de un CSV, la cabecera de un volcado de base de datos o las primeras líneas de un log.",
+    ejemplo: [["head -n 3 clientes.csv", "id,nombre,email\n1,Panadería Sol,hola@panaderiasol.es\n2,Café Luz,info@cafeluz.es"]],
+    mirar: "La primera línea suele ser la cabecera. Detrás de una tubería, head se queda con los primeros resultados de otro comando.",
+  },
+  tail: {
+    hace: "Enseña el final de un archivo: 10 líneas, o las que pidas con -n. Con -f se queda esperando y muestra cada línea nueva.",
+    trabajo: "Los logs (registros donde un programa apunta lo que le pasa) crecen por el final, así que lo último que ha fallado está abajo. Cuando una web da error 500, lo primero es tail al log de errores.",
+    ejemplo: [["tail -n 2 /var/log/nginx/error.log", "2026/12/18 10:02:11 [error] 812#812: *41 connect() failed (111: Connection refused) while connecting to upstream, client: 88.12.4.9, server: panaderia-sol.es\n2026/12/18 10:02:15 [error] 812#812: *43 open() \"/var/www/panaderia/favicon.ico\" failed (2: No such file or directory), client: 88.12.4.9, server: panaderia-sol.es"]],
+    mirar: "Lee cada línea en este orden: cuándo, gravedad ([error], [emerg]…), qué ha fallado y en qué web (server:). Con -f sales pulsando Ctrl+C.",
+  },
+  journalctl: {
+    hace: "Lee el registro central del sistema, donde systemd (el programa que arranca y vigila los servicios) guarda lo que dice cada servicio.",
+    trabajo: "Cuando nginx, PHP o la base de datos no arrancan, el motivo está aquí. Con -u te quedas solo con un servicio, y con -n o --since, con lo más reciente.",
+    ejemplo: [["journalctl -u nginx -n 3", "dic 18 09:58:01 srv01 nginx[811]: nginx: [emerg] bind() to 0.0.0.0:80 failed (98: Address already in use)\ndic 18 09:58:01 srv01 systemd[1]: nginx.service: Control process exited, code=exited, status=1/FAILURE\ndic 18 09:58:01 srv01 systemd[1]: Failed to start nginx.service - A high performance web server and a reverse proxy server."]],
+    mirar: "Cada línea trae fecha, servidor, programa y mensaje. La última solo dice «ha fallado»; la causa suele estar unas líneas antes. Aquí, otro programa ya usaba el puerto 80.",
+  },
+
+  /* ---------- Buscar ---------- */
+  grep: {
+    hace: "Busca un texto y enseña solo las líneas que lo contienen.",
+    trabajo: "Es el «buscar en todos los archivos» de tu editor, pero en el servidor. Sirve para encontrar un error en un log de miles de líneas o saber en qué archivo de un tema se usa una función.",
+    ejemplo: [["grep -i error debug.log", "[18-Dec-2026 09:40:02 UTC] PHP Fatal error:  Uncaught Error: Call to undefined function precio_iva()"], ["grep -rn precio_iva wp-content/themes", "wp-content/themes/sol/header.php:31:<?php echo precio_iva(12); ?>"]],
+    mirar: "Con -r busca dentro de las carpetas, y delante de cada línea sale el archivo; con -n, también el número de línea. -i ignora mayúsculas, -c cuenta y -v hace lo contrario: enseña las que no coinciden. Si no responde nada, no hay coincidencias.",
+  },
+  find: {
+    hace: "Busca archivos y carpetas por cómo son: nombre, tamaño, dueño, tipo o fecha.",
+    trabajo: "El disco de un hosting está lleno y quieres los archivos de más de 100 MB, o quieres saber qué archivos de una web no son del usuario www-data.",
+    ejemplo: [["find /var/www -name \"*.log\" -size +100M", "/var/www/panaderia/wp-content/debug.log"]],
+    mirar: "Primero va dónde buscar y después las condiciones; si pones varias, tienen que cumplirse todas. El patrón va entre comillas para que la shell no lo cambie. Muchos «Permiso denegado» son normales: se esconden con 2>/dev/null.",
+  },
+  wc: {
+    hace: "Cuenta líneas (-l), palabras (-w) o bytes (-c).",
+    trabajo: "Para responder «¿cuántos?»: cuántos errores hay en el log, cuántos clientes tiene un CSV, cuántas IP distintas han entrado. Casi siempre va detrás de otro comando.",
+    ejemplo: [["wc -l clientes.csv", "58 clientes.csv"], ["grep -i error debug.log | wc -l", "214"]],
+    mirar: "Cuando le das un archivo, repite el nombre; cuando le llega el texto por una tubería, solo sale el número.",
+  },
+
+  /* ---------- Permisos ---------- */
+  chmod: {
+    hace: "Cambia los permisos de un archivo: quién puede leerlo (r), modificarlo (w) y ejecutarlo (x). Hay tres grupos de personas: el dueño, el grupo y los demás.",
+    trabajo: "En una web lo habitual es 755 en las carpetas, 644 en los archivos y 640 en wp-config.php, que lleva la contraseña de la base de datos. Es lo mismo que cambias en FileZilla con «Permisos de archivo».",
+    ejemplo: [["chmod 640 wp-config.php", ""], ["ls -l wp-config.php", "-rw-r----- 1 www-data www-data 3120 dic 18 09:20 wp-config.php"]],
+    mirar: "Cada número suma r=4, w=2 y x=1: 6 es leer y escribir, 4 solo leer y 0 nada. También se escribe con letras: u+x añade ejecución al dueño. 777 deja que cualquiera lo cambie todo: no lo uses aunque «funcione».",
+  },
+  chown: {
+    hace: "Cambia el dueño y el grupo de un archivo o carpeta. Se escribe dueño:grupo, y con -R se aplica a todo lo que hay dentro.",
+    trabajo: "WordPress escribe en el disco con el usuario www-data, el del servidor web. Si subes o restauras archivos con otro usuario, WordPress no puede tocarlos: ni subir imágenes ni actualizar plugins.",
+    ejemplo: [["sudo chown -R www-data:www-data uploads", ""], ["ls -ld uploads", "drwxr-xr-x 3 www-data www-data 4096 dic 18 09:12 uploads"]],
+    mirar: "En ls -l, la tercera columna es el dueño y la cuarta, el grupo. Cambiar de dueño solo lo puede hacer root, por eso lleva sudo. La R va en mayúscula.",
+  },
+  sudo: {
+    hace: "Ejecuta una sola orden como root, el administrador del sistema, que puede hacerlo todo.",
+    trabajo: "Tu usuario normal no puede reiniciar servicios ni cambiar la configuración del servidor. Pones sudo delante solo en esas órdenes y el resto del tiempo trabajas sin ese poder, para que un despiste no rompa nada.",
+    ejemplo: [["systemctl restart php8.3-fpm", "Failed to restart php8.3-fpm.service: Interactive authentication required."], ["sudo systemctl restart php8.3-fpm", "[sudo] contraseña para admin:"]],
+    mirar: "Si algo te responde «Permiso denegado» o pide autenticación, piensa antes si de verdad toca usar sudo. Pide tu contraseña, no la de root, y mientras la escribes no se ve nada. Cada uso queda registrado.",
+  },
+  usermod: {
+    hace: "Cambia una cuenta de usuario que ya existe. Lo más habitual es meterla en un grupo con -aG.",
+    trabajo: "Llega una compañera y tiene que poder editar las webs: la añades al grupo que tiene permiso en esas carpetas, en vez de darle acceso archivo por archivo.",
+    ejemplo: [["sudo usermod -aG www-data marta", ""], ["id marta", "uid=1002(marta) gid=1002(marta) grupos=1002(marta),33(www-data)"]],
+    mirar: "La a de -aG significa añadir. Sin ella, -G le quita todos los demás grupos. El cambio no se nota hasta que esa persona vuelve a iniciar sesión.",
+  },
+  id: {
+    hace: "Dice quién es un usuario para el sistema: su número (UID), su grupo principal (GID) y todos sus grupos.",
+    trabajo: "Cuando alguien no puede entrar en una carpeta, id te dice si está en el grupo que tiene el permiso.",
+    ejemplo: [["id marta", "uid=1002(marta) gid=1002(marta) grupos=1002(marta),33(www-data)"]],
+    mirar: "Compara los grupos con la cuarta columna de ls -l. root siempre es el UID 0 y las personas empiezan normalmente en el 1000.",
+  },
+
+  /* ---------- Servicios y procesos ---------- */
+  systemctl: {
+    hace: "Controla los servicios: programas que funcionan en segundo plano, como nginx (el servidor web), MySQL o SSH. Los arranca, los para y dice cómo están.",
+    trabajo: "Es el panel de «reiniciar Apache/nginx» de tu hosting, pero en la terminal. Si una web no carga, systemctl status te dice en un segundo si el servidor web está vivo.",
+    ejemplo: [["systemctl status nginx", "● nginx.service - A high performance web server and a reverse proxy server\n     Loaded: loaded (/usr/lib/systemd/system/nginx.service; enabled; preset: enabled)\n     Active: active (running) since Fri 2026-12-18 08:01:22 UTC; 2h 5min ago"]],
+    mirar: "Dos cosas distintas. Active: cómo está ahora (active (running) o failed). Loaded: si arrancará solo al encender el servidor (enabled) o no (disabled). status solo mira; start, stop, restart, reload y enable cambian algo y piden sudo.",
+  },
+  ps: {
+    hace: "Lista los procesos, es decir, los programas que están funcionando en este momento. «ps aux» los enseña todos.",
+    trabajo: "El servidor va lento y quieres saber qué programa se está comiendo la CPU o la memoria, o si PHP sigue funcionando.",
+    ejemplo: [["ps aux | head -n 3", "USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND\nroot           1  0.0  0.3 167744 12984 ?        Ss   08:01   0:02 /sbin/init\nwww-data     812  0.4  0.3  55900  5124 ?        S    08:01   0:31 nginx: worker process"]],
+    mirar: "USER es con qué usuario funciona, PID es su número (lo necesitas para kill) y %CPU y %MEM, lo que consume. Es una foto fija: para verlo en directo está top.",
+  },
+  kill: {
+    hace: "Manda una señal a un proceso, que se identifica por su número (PID). Por defecto le pide que termine.",
+    trabajo: "Un script PHP se ha quedado colgado y bloquea la web: buscas su PID con ps y le pides que termine sin reiniciar el servidor entero.",
+    ejemplo: [["ps aux | grep importar.php", "www-data    4321 99.0  4.1 412300 83112 ?        R    09:41  18:22 php importar.php"], ["sudo kill 4321", ""]],
+    mirar: "Sin más, kill manda SIGTERM: el programa puede cerrar sus archivos y salir bien. kill -9 (SIGKILL) lo corta en seco y puede dejar datos a medias: solo si no hace caso a lo primero.",
+  },
+
+  /* ---------- Ideas de la shell ---------- */
+  "op:tuberia": {
+    titulo: "La tubería |",
+    hace: "La barra vertical conecta dos comandos: lo que saldría por pantalla del primero entra como entrada del segundo.",
+    trabajo: "Cada comando hace una sola cosa y tú los encadenas: uno saca el log, otro filtra los errores y otro los cuenta. Así respondes preguntas para las que no existe un comando hecho.",
+    ejemplo: [["cat debug.log | grep Fatal | wc -l", "37"]],
+    mirar: "Se lee de izquierda a derecha y solo ves el resultado del último. Si el resultado es raro, ejecuta primero solo el primer trozo y ve añadiendo. El símbolo se escribe con AltGr+1 en el teclado español.",
+  },
+  "op:redireccion": {
+    titulo: "Las redirecciones >, >>, 2> y <",
+    hace: "Cambian el destino de lo que escribe un comando. > lo guarda en un archivo (y borra lo que hubiera), >> lo añade al final, 2> guarda solo los errores y < hace lo contrario: lee la entrada desde un archivo.",
+    trabajo: "Para guardar el resultado de una comprobación y mandárselo a alguien, o para quitarte de en medio los errores que no te interesan.",
+    ejemplo: [["ls /var/www > webs.txt", ""], ["cat webs.txt", "cafeteria\npanaderia"], ["find / -name wp-config.php 2>/dev/null", "/var/www/panaderia/wp-config.php"]],
+    mirar: "Con > no ves nada en pantalla: todo ha ido al archivo. Cuidado al confundir > con >>, porque el primero vacía el archivo antes de escribir. /dev/null es un «agujero negro»: lo que mandas ahí desaparece.",
+  },
+  "op:script": {
+    titulo: "Ejecutar un script con ./",
+    hace: "Un script es un archivo de texto con comandos que se ejecutan seguidos. «./copia.sh» ejecuta el que está en la carpeta actual.",
+    trabajo: "Las copias, los despliegues y las limpiezas suelen ser scripts que alguien dejó en el servidor. Vas a lanzarlos, y a averiguar por qué un día no funcionan.",
+    ejemplo: [["copia.sh", "copia.sh: orden no encontrada"], ["./copia.sh", "Copiando /var/www… 2,1 GB\nCopia terminada sin errores"]],
+    mirar: "Hace falta ./ (que significa «aquí») porque la shell solo busca comandos en las carpetas del PATH, y la actual no está. Si dice «Permiso denegado», al archivo le falta el permiso x.",
+  },
+};

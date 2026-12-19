@@ -1407,6 +1407,28 @@ export const FICHAS: Record<string, Ficha> = {
     },
     ayuda: "Get-Help Get-WinEvent -Examples",
   },
+  "Remove-Item": {
+    area: "ps",
+    resumen: "borra archivos, carpetas y otros elementos",
+    sintaxis: "Remove-Item [-Path] <String[]> [-Recurse] [-Force] [-WhatIf]",
+    funcionamiento: "Es el rm de PowerShell: lo que borra no pasa por la papelera. Sirve también para otros almacenes que PowerShell trata como unidades, como el registro. del, rm y rd son alias suyos.",
+    opciones: {
+      "-Recurse": "borra también todo lo que hay dentro de la carpeta",
+      "-Force": "incluye elementos ocultos y de solo lectura",
+      "-WhatIf": "dice qué borraría, sin borrar nada",
+      "-Confirm": "pregunta antes de cada borrado",
+    },
+    argumentos: ["RUTA de lo que se borra"],
+    ayuda: "Get-Help Remove-Item",
+  },
+  "Get-ExecutionPolicy": {
+    area: "ps",
+    resumen: "dice si PowerShell deja ejecutar scripts",
+    sintaxis: "Get-ExecutionPolicy [-List]",
+    funcionamiento: "La directiva de ejecución evita lanzar scripts por accidente. Restricted no deja ninguno, RemoteSigned permite los locales y exige firma a los descargados. No es una barrera de seguridad contra un atacante, sino contra despistes.",
+    opciones: { "-List": "la directiva de cada ámbito: equipo, usuario, proceso" },
+    ayuda: "Get-Help about_Execution_Policies",
+  },
   "Get-EventLog": {
     area: "ps",
     resumen: "lee registros de eventos clásicos (antiguo)",
