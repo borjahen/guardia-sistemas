@@ -32,6 +32,13 @@ function juega(modo: Modo, arg: string | null = null): void {
   if (turnos.length) empieza(modo, turnos, arg); else irASala();
 }
 
+/** La terminal va en su propio trozo: solo se carga al usarla (el service worker la deja lista sin conexión). */
+async function conTerminal(fn: (t: typeof import("./pantallas/averias")) => void): Promise<void> {
+  const t = await import("./pantallas/averias");
+  t.conectaAverias();
+  fn(t);
+}
+
 function conecta(): void {
   const clic = (s: string, fn: () => void): void => $(s).addEventListener("click", fn);
   clic("#bDaily", () => juega("diaria"));
@@ -39,6 +46,9 @@ function conecta(): void {
   clic("#bSubnet", () => juega("subredes"));
   clic("#bExam", () => juega("simulacro"));
   clic("#bMan", () => { pintaManual(); mostrar("manual"); });
+  clic("#bAverias", () => void conTerminal((t) => t.abreAverias()));
+  clic("#bChuleta", () => void conTerminal((t) => t.abreChuleta()));
+  for (const b of ["#aBack", "#cBack"]) clic(b, irASala);
   clic("#mBack", irASala);
   clic("#zBack", irASala);
   clic("#zAll", () => juega("zona", zonaAbierta()));
@@ -50,6 +60,7 @@ function conecta(): void {
   addEventListener("popstate", () => {
     origen = "home";
     if (vista() === "play") abandona();
+    else if (vista() === "term") void conTerminal((t) => { t.aparcaAveria(); irASala(); });
     else if (vista() !== "home") irASala();
   });
   conectaManual();
@@ -61,7 +72,10 @@ conecta();
 $("#sync").textContent = guardar() ? "Progreso guardado en este dispositivo." : "Este navegador no deja guardar datos: el progreso se perderá al cerrar.";
 pintaInicio();
 if (reanuda()) ultima = modoEnJuego()!;
-else mostrar("home");
+else {
+  mostrar("home");
+  if (localStorage.getItem("guardia.averia.v1")) void conTerminal((t) => t.reanudaAveria());
+}
 // Pide al navegador que no borre el progreso si anda justo de espacio.
 void navigator.storage?.persist?.();
 registerSW({ immediate: true });

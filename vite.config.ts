@@ -34,6 +34,8 @@ export default defineConfig({
       },
     }),
   ],
+  // php-parser mira process.arch, que no existe en el navegador.
+  define: { "process.arch": JSON.stringify("x64") },
   build: { target: "es2022" },
   test: { include: ["pruebas/**/*.test.ts"] },
 });

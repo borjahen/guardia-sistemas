@@ -69,10 +69,12 @@
       </div>
       <div class="actions">
         <button class="big primary" id="bDaily">Guardia diaria<small id="dailyS">10 retos: repasos de hoy y temas nuevos de lo que toca</small></button>
+        <button class="big" id="bAverias">Averías en la terminal<small id="averiasS">Tres webs de clientes caídas: entra en el servidor y arréglalas</small></button>
         <button class="big" id="bFails">Repasar fallos<small id="failsS">Lo que fallaste hace poco</small></button>
         <button class="big" id="bSubnet">Subredes sin fin<small>Calcula red, difusión y hosts, con la vista en binario mientras te haga falta</small></button>
         <button class="big" id="bExam">Simulacro tipo test<small>20 preguntas en 24 minutos; los fallos restan</small></button>
         <button class="big" id="bMan">Manual de bolsillo<small>Fichas de cada comando y cómo pedir ayuda a la terminal</small></button>
+        <button class="big" id="bChuleta">Mi chuleta<small id="chuletaS">Lo que apuntas al cerrar cada avería</small></button>
       </div>
     </div>
   </section>
@@ -127,6 +129,50 @@
   </div>
   <div class="band mtools"><div class="wrap"><div class="fchips" id="mFil"></div><input id="mSearch" type="search" placeholder="Buscar comando u opción" aria-label="Buscar en el manual" autocomplete="off"></div></div>
   <div class="band" style="padding-bottom:40px"><div class="wrap" id="mList"></div><div class="wrap" id="mTl"></div></div>
+</section>
+
+<section id="averias" hidden>
+  <div class="topbar band"><button class="back" id="aBack">← Sala</button></div>
+  <div class="zhead band" style="--zc:#7fe0b5"><div class="wrap avhead"><div>
+    <h2>Averías</h2>
+    <p class="what">Un servidor Linux simulado con las webs de tres clientes. Aquí se escribe de verdad: miras, encuentras la causa y la arreglas por el camino que prefieras. No puedes romper nada real, y siempre puedes empezar de nuevo.</p>
+  </div></div></div>
+  <ul class="avs band" id="avLista"></ul>
+</section>
+
+<section id="chuleta" hidden>
+  <div class="topbar band"><button class="back" id="cBack">← Sala</button></div>
+  <div class="zhead band" style="--zc:#ffd166"><div class="wrap avhead"><div>
+    <h2>Mi chuleta</h2>
+    <p class="what">Lo que escribiste al cerrar cada avería, con tus palabras. Es lo primero que conviene mirar cuando algo parecido te pase en el trabajo.</p>
+  </div></div></div>
+  <div class="band"><div class="wrap chu" id="chLista"></div></div>
+</section>
+
+<section id="previa" class="pantalla" hidden>
+  <div class="pbar"><button class="x" id="vClose" aria-label="Volver a las averías">×</button><div class="prog"><i id="vFill"></i></div><span id="vCount" class="cuenta"></span></div>
+  <div class="pbody" id="vBody"><div class="pin"><p class="kind"><i></i><span>Antes de la avería</span></p><div id="vArea"></div></div></div>
+  <div class="pfoot"><div class="in"><button class="btn" id="vTodos">Los conozco todos</button><button class="btn" id="vKnow">Ya lo conozco</button><button class="btn primary" id="vNext">Entendido</button></div></div>
+</section>
+
+<section id="term" class="pantalla" hidden>
+  <div class="pbar"><button class="x" id="tClose" aria-label="Salir de la avería">×</button><b id="tTitulo" class="ttit"></b><span class="nivel" id="tModo"></span></div>
+  <div class="tcuerpo">
+    <aside class="tguia" id="tGuia"></aside>
+    <div class="tcol">
+      <div class="tpant" id="tPant" role="log" aria-label="Salida de la terminal" tabindex="0"></div>
+      <form class="tlinea" id="tForm" autocomplete="off"><label class="pr" id="tPrompt" for="tIn"></label><input id="tIn" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="send" aria-label="Escribe un comando"></form>
+      <div class="tfichas" id="tSug" role="group" aria-label="Sugerencias"></div>
+      <div class="tfichas teclas" id="tTeclas" role="group" aria-label="Símbolos y teclas"></div>
+    </div>
+  </div>
+  <div class="editor" id="ed" hidden role="dialog" aria-modal="true" aria-labelledby="edT">
+    <div class="edbar"><b id="edT"></b><span id="edPos"></span></div>
+    <div class="edcuerpo"><pre class="ednum" id="edNum" aria-hidden="true"></pre><textarea id="edTxt" spellcheck="false" autocapitalize="off" autocorrect="off" wrap="off" aria-label="Contenido del archivo"></textarea></div>
+    <p class="edmsg" id="edMsg" role="status"></p>
+    <div class="tfichas teclas" id="edTeclas" role="group" aria-label="Símbolos"></div>
+    <div class="edpie" id="edPie"></div>
+  </div>
 </section>
 
 <section id="play" hidden>

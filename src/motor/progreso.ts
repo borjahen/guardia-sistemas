@@ -15,6 +15,9 @@ export interface Registro {
 /** Nivel de ayuda de un tema (lección) y rachas que lo mueven. */
 export interface Tema { nivel: number; bien: number; mal: number }
 
+/** Lo que el jugador apunta al cerrar una avería. */
+export interface Nota { averia: string; modo: "guiada" | "solo"; comando: string; porque: string; fecha: string }
+
 export interface Estado {
   version: 1;
   retos: Record<string, Registro>;
@@ -23,6 +26,9 @@ export interface Estado {
   /** Explicaciones ya enseñadas («visto») o saltadas con «Ya lo conozco» («sabido»). */
   conocidos: Record<string, "visto" | "sabido">;
   temas: Record<string, Tema>;
+  /** Averías cerradas: XP ganada en cada modo. */
+  averias: Record<string, { guiada?: number; solo?: number }>;
+  chuleta: Nota[];
 }
 
 const CLAVE = "guardia.progreso.v1";
@@ -31,7 +37,7 @@ const INTERVALOS = [0, 1, 3, 7, 14, 30];
 export const RANGOS: [number, string][] = [[0, "En prácticas"], [150, "Soporte N1"], [500, "Soporte N2"], [1200, "Sistemas júnior"], [2500, "Sistemas"], [4500, "Cloud"], [7000, "Seguridad cloud"]];
 
 const esObjeto = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const vacio = (): Estado => ({ version: 1, retos: {}, dias: {}, conocidos: {}, temas: {} });
+const vacio = (): Estado => ({ version: 1, retos: {}, dias: {}, conocidos: {}, temas: {}, averias: {}, chuleta: [] });
 
 /** Lee lo guardado sin fiarse de su forma: un dato roto no puede impedir que arranque el juego. */
 export function normaliza(v: unknown): Estado {
@@ -44,6 +50,8 @@ export function normaliza(v: unknown): Estado {
   if (esObjeto(v.dias)) for (const [d, c] of Object.entries(v.dias)) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && n(c) > 0) e.dias[d] = n(c);
   if (esObjeto(v.conocidos)) for (const [k, c] of Object.entries(v.conocidos)) if (c === "visto" || c === "sabido") e.conocidos[k] = c;
   if (esObjeto(v.temas)) for (const [k, t] of Object.entries(v.temas)) if (esObjeto(t)) e.temas[k] = { nivel: Math.min(2, Math.floor(n(t.nivel))), bien: n(t.bien), mal: n(t.mal) };
+  if (esObjeto(v.averias)) for (const [k, a] of Object.entries(v.averias)) if (esObjeto(a)) e.averias[k] = { ...(n(a.guiada) ? { guiada: n(a.guiada) } : {}), ...(n(a.solo) ? { solo: n(a.solo) } : {}) };
+  if (Array.isArray(v.chuleta)) e.chuleta = v.chuleta.filter((x): x is Nota => esObjeto(x) && ["averia", "comando", "porque", "fecha"].every((k) => typeof x[k] === "string")).map((x) => ({ averia: x.averia, modo: x.modo === "solo" ? "solo" : "guiada", comando: x.comando, porque: x.porque, fecha: x.fecha }));
   return e;
 }
 
@@ -86,7 +94,22 @@ export function propina(id: string, xp: number): void {
   if (r && xp) { r.xp += xp; guardar(); }
 }
 
-export const xpTotal = (): number => Object.values(estado.retos).reduce((a, r) => a + r.xp, 0);
+/** Cierra una avería: guarda la nota en la chuleta y da XP solo la primera vez en cada modo. */
+export function cierraAveria(nota: Omit<Nota, "fecha">, xp: number): number {
+  const a = (estado.averias[nota.averia] ??= {}), gana = a[nota.modo] ? 0 : xp;
+  if (gana) a[nota.modo] = gana;
+  estado.chuleta.unshift({ ...nota, fecha: hoy() });
+  apuntaDia();
+  guardar();
+  return gana;
+}
+export function borraNota(i: number): void {
+  estado.chuleta.splice(i, 1);
+  guardar();
+}
+
+export const xpTotal = (): number =>
+  Object.values(estado.retos).reduce((a, r) => a + r.xp, 0) + Object.values(estado.averias).reduce((a, x) => a + (x.guiada ?? 0) + (x.solo ?? 0), 0);
 export const diasPracticados = (): number => Object.keys(estado.dias).length;
 export const hechosHoy = (): number => estado.dias[hoy()] ?? 0;
 

@@ -25,6 +25,7 @@ npm run e2e         # recorrido en Chrome sobre la build, en tamaño PC y móvil
 
 - `src/contenido/`: los retos por zonas, las fichas de comandos y sus tipos. Aquí se corrigen los textos.
 - `src/motor/`: progreso, repaso espaciado, rondas, subredes y desglose de comandos. No toca la página.
+- `src/terminal/`: el servidor simulado (disco con permisos, shell, servicios, nginx, PHP) y las averías, en `averias/`. Tampoco toca la página.
 - `src/pantallas/`: lo que se ve y los eventos.
 - `public/datos/`: extractos de las páginas man y ejemplos de tldr-pages.
 - `pruebas/`: tests del contenido y del motor; `pruebas/e2e/`, recorrido en navegador.

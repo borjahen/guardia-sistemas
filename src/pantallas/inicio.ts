@@ -1,6 +1,6 @@
 import { ZONAS } from "../contenido/zonas";
 import { ZONA } from "../motor/indice";
-import { avanceLeccion, claseLed, diasPracticados, dominioZona, fallosPendientes, hechosHoy, META, rango, repasosDeHoy, RUTA, xpTotal, zonasQueTocan } from "../motor/progreso";
+import { avanceLeccion, claseLed, diasPracticados, dominioZona, estado, fallosPendientes, hechosHoy, META, rango, repasosDeHoy, RUTA, xpTotal, zonasQueTocan } from "../motor/progreso";
 import { esc, porcentaje } from "../motor/util";
 import { $ } from "./vistas";
 
@@ -40,6 +40,9 @@ export function pintaInicio(): void {
   const llevas = toca.map((z) => `<b>${porcentaje(dominioZona(ZONA.get(z)!))}</b>${toca.length > 1 ? ` en ${corto(z)}` : ""}`).join(" y ");
   $("#nowP").innerHTML = `${toca.map((z) => TEXTO_RUTA[z]![1]).join(" ")} Llevas ${llevas}${siguiente ? `; al llegar al ${Math.round(META * 100)}\u00a0% pasarás a ${siguiente.map(corto).join(" e ")}` : ""}. Sin prisa: avanza con tu progreso, no con fechas.`;
 
+  const n = Object.keys(estado.averias).length, notas = estado.chuleta.length;
+  $("#averiasS").textContent = n ? `${n} de 3 resueltas` : "Tres webs de clientes caídas: entra en el servidor y arréglalas";
+  $("#chuletaS").textContent = notas ? `${notas} ${notas === 1 ? "nota tuya" : "notas tuyas"}: qué lo arregló y por qué` : "Lo que apuntas al cerrar cada avería";
   const repasos = repasosDeHoy().length;
   $("#dailyS").textContent = repasos ? `10 retos: ${Math.min(repasos, 5)} ${repasos === 1 ? "repaso" : "repasos"} y temas nuevos` : "10 retos: temas nuevos de lo que toca y algo de Linux";
   const f = fallosPendientes().length;

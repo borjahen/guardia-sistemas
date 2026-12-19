@@ -153,6 +153,26 @@ export const EXPLICACIONES: Record<string, Explicacion> = {
     mirar: "Sin más, kill manda SIGTERM: el programa puede cerrar sus archivos y salir bien. kill -9 (SIGKILL) lo corta en seco y puede dejar datos a medias: solo si no hace caso a lo primero.",
   },
 
+  /* ---------- Los que necesitas en las averías ---------- */
+  nano: {
+    hace: "Es un editor de texto dentro de la terminal: abre un archivo, lo cambias y lo guardas.",
+    trabajo: "Para corregir una configuración o un archivo PHP directamente en el servidor, sin bajarlo por FTP, editarlo y volverlo a subir.",
+    ejemplo: [["sudo nano /etc/hosts", "  GNU nano 7.2                  /etc/hosts\n127.0.0.1 localhost\n127.0.1.1 srv01\n\n^G Ayuda      ^O Guardar    ^W Buscar     ^X Salir"]],
+    mirar: "Arriba, qué archivo estás editando. Abajo, los atajos: ^ es la tecla Ctrl, así que ^O guarda y ^X sale. Si el archivo no es tuyo, ábrelo con sudo o no podrás guardar.",
+  },
+  nginx: {
+    hace: "nginx es el servidor web: el programa que recibe las visitas y entrega las páginas. Con «nginx -t» revisa su propia configuración sin tocar el servicio.",
+    trabajo: "Cada web tiene su archivo en /etc/nginx/sites-available, parecido a un .htaccess pero para todo el sitio. Después de cambiarlo, y antes de reiniciar, se pasa siempre esta prueba.",
+    ejemplo: [["sudo nginx -t", "2026/12/18 09:30:11 [emerg] 2041#2041: unknown directive \"lisen\" in /etc/nginx/sites-enabled/tienda.es:2\nnginx: configuration file /etc/nginx/nginx.conf test failed"]],
+    mirar: "Al final de la línea [emerg] van el archivo y el número de línea. El error puede estar en esa línea o en la anterior. Si todo va bien, dice «test is successful».",
+  },
+  php: {
+    hace: "Es PHP en la terminal. Con -l (de «lint») lee un archivo y dice si está bien escrito, sin ejecutarlo.",
+    trabajo: "Un punto y coma que falta en functions.php tira una web entera. Con php -l lo sabes en un segundo, antes de que lo vea el cliente.",
+    ejemplo: [["php -l header.php", "PHP Parse error:  syntax error, unexpected token \"}\" in header.php on line 14\nErrors parsing header.php"], ["php -l footer.php", "No syntax errors detected in footer.php"]],
+    mirar: "El archivo y la línea. PHP señala dónde se ha perdido, que suele ser justo después del error: mira también la línea anterior.",
+  },
+
   /* ---------- Ideas de la shell ---------- */
   "op:tuberia": {
     titulo: "La tubería |",

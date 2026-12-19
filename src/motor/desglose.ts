@@ -161,8 +161,8 @@ export function partesSobrantes(usuario: readonly string[], correcto: readonly s
   });
 }
 
-/** Comandos cuyo nombre es también una palabra corriente: no se detectan en textos. */
-const AMBIGUOS = new Set(["su", "info", "host", "w"]);
+/** Comandos cuyo nombre es también una palabra corriente o un servicio: no se detectan en textos. */
+const AMBIGUOS = new Set(["su", "info", "host", "w", "nginx", "php", "diff"]);
 
 /** Fichas de comandos nombradas en un texto. */
 export function fichasEnTexto(texto: string): string[] {
