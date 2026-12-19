@@ -6,6 +6,7 @@ import { ponVersionNueva, versionCambiada, vigilaVersiones } from "./motor/versi
 import { pintaInicio } from "./pantallas/inicio";
 import { conectaJuego, empieza, modoEnJuego, pideSalir, reanuda } from "./pantallas/juego";
 import { conectaManual, pintaManual } from "./pantallas/manual";
+import { conectaPasar } from "./pantallas/pasar";
 import { $, mostrar, retieneAtras, vista } from "./pantallas/vistas";
 import { abreZona, pintaZona, zonaAbierta } from "./pantallas/zona";
 
@@ -36,6 +37,8 @@ function juega(modo: Modo, arg: string | null = null): void {
   const turnos = RONDAS[modo](arg);
   if (turnos.length) empieza(modo, turnos, arg); else irASala();
 }
+
+function repintaProgreso(): void { if (vista() === "home") pintaInicio(); else if (vista() === "zone") pintaZona(); }
 
 /** La terminal va en su propio trozo: solo se carga al usarla (el service worker la deja lista sin conexión). */
 async function conTerminal(fn: (t: typeof import("./pantallas/averias")) => void): Promise<void> {
@@ -72,7 +75,7 @@ function conecta(): void {
     else if (vista() !== "home") irASala();
   });
   // Otra pestaña ha guardado algo: se recoge y, si se está viendo el progreso, se repinta.
-  const repasa = (): void => { if (ponerseAlDia()) { if (vista() === "home") pintaInicio(); else if (vista() === "zone") pintaZona(); } };
+  const repasa = (): void => { if (ponerseAlDia()) repintaProgreso(); };
   addEventListener("storage", repasa);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) repasa(); });
   conectaManual();
@@ -89,10 +92,14 @@ else {
   if (["", ".error502", ".error500", ".permisos", ".servicio", ".dominio", ".disco"].some((x) => leeDato(`guardia.averia.v1${x}`)?.includes('"abierta":true'))) void conTerminal((t) => t.reanudaAveria());
 }
 // Pide al navegador que no borre el progreso si anda justo de espacio.
-void navigator.storage?.persist?.();
+void navigator.storage?.persist?.().catch(() => {});
 
-vigilaVersiones(() => { $("#nueva").hidden = false; }, () => vista() === "home");
-$("#nuevaB").addEventListener("click", () => {
-  $<HTMLButtonElement>("#nuevaB").disabled = true;
-  void ponVersionNueva();
-});
+conectaPasar(repintaProgreso);
+if (__CLAUDE__) void import("./claude/index").then((c) => c.arranca(repintaProgreso));
+else {
+  vigilaVersiones(() => { $("#nueva").hidden = false; }, () => vista() === "home");
+  $("#nuevaB").addEventListener("click", () => {
+    $<HTMLButtonElement>("#nuevaB").disabled = true;
+    void ponVersionNueva();
+  });
+}

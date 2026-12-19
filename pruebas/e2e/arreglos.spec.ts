@@ -405,7 +405,9 @@ test("desde la versión publicada: avisa, se actualiza al pulsarlo y no se pierd
   carpeta.v = "dist";
   await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update(); });
   await expect(page.locator("#nueva")).toBeVisible();
+  const codigo = (): Promise<string> => page.evaluate(() => document.querySelector("script[src]")!.getAttribute("src")!), viejo = await codigo();
   await page.locator("#nuevaB").click();
+  await expect.poll(() => codigo().catch(() => viejo)).not.toBe(viejo);
   await expect(page.locator("#averiasS")).toHaveText("1 de 6 resueltas");
   expect(await guardado(page)).toEqual(antes);
   expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(partidas);

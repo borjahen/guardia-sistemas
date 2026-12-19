@@ -70,3 +70,9 @@ describe("las tarjetas de programas que se quedan con la terminal", () => {
   });
   it.each(["top", "htop", "less", "man"])("la ficha de %s dice que no se pueden escribir comandos o cómo se sale", (k) => expect(FICHAS[k]!.funcionamiento).toMatch(/\bq\b/));
 });
+
+it("lo de la edición de Claude solo entra por __CLAUDE__", () => {
+  for (const f of ["src/main.ts", ...["juego", "manual", "resultado", "vistas", "terminal", "averias", "editor", "panel-dns", "pasar"].map((x) => `src/pantallas/${x}.ts`)]) {
+    for (const l of readFileSync(f, "utf8").split("\n").filter((x) => /claude\/|en-examen|"chat"/.test(x))) expect(l, f).toContain("__CLAUDE__");
+  }
+});

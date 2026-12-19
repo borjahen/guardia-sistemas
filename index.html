@@ -82,7 +82,7 @@
 
   <footer class="foot band">
     <div class="wrap" style="display:flex;flex-direction:column;gap:6px">
-      <p id="sync">Progreso guardado en este dispositivo.</p>
+      <p><span id="sync">Progreso guardado en este dispositivo.</span> <button class="enl" id="bPasar">Pasar mi progreso</button></p>
       <p>Temario: la ruta de tu guía «Qué estudiar para trabajar en IT en España», cruzada con los roadmaps de <a target="_blank" rel="noopener" href="https://roadmap.sh/linux">Linux</a> y <a target="_blank" rel="noopener" href="https://roadmap.sh/network-engineer">Network Engineer</a> de roadmap.sh. Los ejemplos de la comunidad son de <a target="_blank" rel="noopener" href="https://github.com/tldr-pages/tldr">tldr-pages</a> (CC BY 4.0). <a target="_blank" rel="noopener" href="./licencias/LEEME.txt">Créditos y licencias</a>. Los comandos y salidas de los retos son simulados. Microsoft cambia sus exámenes a menudo: confirma en Microsoft Learn que siguen vigentes.</p>
     </div>
   </footer>
@@ -193,6 +193,18 @@
 </section>
 
 <dialog id="pregunta" class="pregunta" aria-labelledby="qT" aria-describedby="qP"><form method="dialog"><h3 id="qT"></h3><p id="qP"></p><div class="qb"><button class="btn primary" id="qNo" value="no"></button><button class="btn" id="qSi" value="si"></button></div></form></dialog>
+<dialog id="pasar" class="pregunta pasar" aria-labelledby="pasT">
+  <h3 id="pasT">Pasar mi progreso</h3>
+  <p>El juego tiene dos ediciones, la web y la de Claude. Con un código llevas lo jugado de una a otra, o de un dispositivo a otro. Se junta con lo que ya haya: no se borra nada ni se cuenta dos veces.</p>
+  <h4>1. Copia el código aquí</h4>
+  <textarea id="pasMio" readonly rows="3" aria-label="Tu código"></textarea>
+  <button class="btn" id="pasCopia">Copiar el código</button>
+  <h4>2. Pégalo en la otra edición</h4>
+  <textarea id="pasSuyo" rows="3" aria-label="Pega aquí el código de la otra edición" placeholder="GUARDIA1…" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off"></textarea>
+  <button class="btn primary" id="pasJunta">Juntar con mi progreso</button>
+  <p id="pasDice" role="status"></p>
+  <button class="btn" id="pasX">Cerrar</button>
+</dialog>
 <p id="anuncio" class="oculto" role="status" aria-live="polite"></p>
 
 <div id="man" class="man" hidden role="dialog" aria-modal="true" aria-labelledby="manT">

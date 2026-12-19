@@ -24,3 +24,10 @@ a{color:var(--ink)}
 .qb .btn{flex:1 1 auto}
 .nueva{background:#3a3415}
 .nueva .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 0}
+/* Pasar el progreso de una edición a otra */
+.pasar{width:min(560px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow-y:auto}
+.pasar h4{font-size:17px;margin:18px 0 8px}
+.pasar textarea{display:block;width:100%;margin-bottom:8px;font:14px/1.4 var(--fm);background:var(--term);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:10px 12px;resize:none;overflow-wrap:anywhere}
+.pasar .btn{width:100%}
+.pasar #pasDice{color:var(--ink);margin:12px 0}
+.pasar #pasDice:empty{margin:6px 0}

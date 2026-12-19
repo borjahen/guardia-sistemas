@@ -6,6 +6,13 @@ Juego para PC y móvil con el que practicar administración de sistemas: Linux, 
 
 Es una web instalable (PWA) que funciona sin conexión después de la primera carga. El progreso se guarda solo en tu dispositivo: no hay cuentas ni servidor.
 
+## Dos ediciones
+
+- **Web**: la de siempre, la que se publica.
+- **Claude**: el mismo juego como artefacto de Claude, en un solo HTML. Añade «Preguntar», un chat que sabe qué hay en pantalla, y guarda el progreso en la cuenta. Se genera con `npm run build:claude` en `dist-claude/guardia-de-sistemas.html`. Usa las funciones `sample`, `user` y `db` de la página; sin ellas, funciona igual.
+
+Con «Pasar mi progreso», al pie de la sala, se lleva lo jugado de una a otra.
+
 ## Abrirlo en local
 
 Hace falta [Node.js](https://nodejs.org) 22.12 o posterior.
@@ -21,7 +28,7 @@ Abre http://localhost:4173. Para desarrollar, `npm run dev`.
 ## Comprobaciones
 
 ```sh
-npm run verificar   # tipos, tests y build
+npm run verificar   # tipos, tests y las dos builds
 npm run e2e         # recorrido en Chrome (tiene que estar instalado) sobre la build, en tamaño PC y móvil
 ```
 
@@ -39,6 +46,7 @@ Cada cambio que llega a `main` pasa por GitHub Actions (`.github/workflows/publi
 - `src/motor/`: progreso, repaso espaciado, rondas, subredes y desglose de comandos. No toca la página.
 - `src/terminal/`: el servidor simulado (disco con permisos y tamaño, shell, servicios, nginx, PHP, DNS) y las averías, en `averias/`. Tampoco toca la página.
 - `src/pantallas/`: lo que se ve y los eventos.
+- `src/claude/`: lo que solo tiene la edición de Claude. Cuelga de `__CLAUDE__`, que en la web es `false` y lo borra al compilar.
 - `public/datos/`: extractos de las páginas man y ejemplos de tldr-pages.
 - `pruebas/`: tests del contenido y del motor; `pruebas/e2e/`, recorrido en navegador.
 - `original/`: el juego de partida, sin cambios, como referencia.
