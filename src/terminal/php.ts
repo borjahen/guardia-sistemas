@@ -56,9 +56,18 @@ export function revisaPhp(codigo: string): ErrorPhp | null {
   return gramatica;
 }
 
-/** El código sin comentarios, para saber qué está activo de verdad. */
-export function sinComentarios(codigo: string): string {
+/**
+ * Lo que PHP ejecuta de verdad (sin comentarios ni lo que queda fuera de las etiquetas) y lo que enviaría tal cual
+ * al navegador por estar fuera de <?php.
+ */
+export function partesPhp(codigo: string): { activo: string; suelto: string } {
+  let activo = "", suelto = "";
   try {
-    return (motor.tokenGetAll(codigo) as unknown as FichaPhp[]).map((f) => (typeof f === "string" ? f : f[0] === "T_COMMENT" || f[0] === "T_DOC_COMMENT" ? "" : f[1])).join("");
-  } catch { return codigo; }
+    for (const f of motor.tokenGetAll(codigo) as unknown as FichaPhp[]) {
+      if (typeof f === "string") activo += f;
+      else if (f[0] === "T_INLINE_HTML") suelto += f[1];
+      else if (f[0] !== "T_COMMENT" && f[0] !== "T_DOC_COMMENT") activo += f[1];
+    }
+  } catch { activo = codigo; }
+  return { activo, suelto };
 }

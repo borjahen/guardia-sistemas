@@ -288,7 +288,9 @@ const less: Comando = (p) => {
 };
 
 const nano: Comando = (p) => {
-  const { resto } = opciones("nano", p.args.filter((a) => !/^\+\d+$/.test(a)), "lciw");
+  // +20 abre en la línea 20. -l y -w (números de línea, sin partir líneas) son ya lo normal en este editor.
+  const linea = Number(p.args.find((a) => /^\+\d+$/.test(a)) ?? 1);
+  const { resto } = opciones("nano", p.args.filter((a) => !/^\+\d+$/.test(a)), "lw");
   if (!p.pantalla) throw new NoSimulado("Un editor necesita la pantalla: no se puede usar dentro de una tubería.");
   if (!resto.length) throw new NoSimulado("Aquí el editor necesita saber qué archivo abrir: nano ARCHIVO.");
   const x = resto[0]!, r = ruta(p, x);
@@ -296,11 +298,11 @@ const nano: Comando = (p) => {
     const n = resuelve(p.m, p.usuario, r).nodo;
     if (n.tipo === "carpeta") { p.err(`nano: ${x} es un directorio`); return 1; }
     if (!puede(p.m, p.usuario, n, "r")) { p.err(`nano: error al leer ${x}: Permiso denegado`); return 1; }
-    p.efecto({ tipo: "editor", ruta: r, usuario: p.usuario, texto: texto(p, x), nuevo: false, soloLectura: !puede(p.m, p.usuario, n, "w") });
+    p.efecto({ tipo: "editor", ruta: r, usuario: p.usuario, texto: texto(p, x), nuevo: false, linea, soloLectura: !puede(p.m, p.usuario, n, "w") });
   } catch (e) {
     if (!(e instanceof ErrorFs)) throw e;
     if (e.codigo !== "ENOENT") { p.err(`nano: error al leer ${x}: ${e.message}`); return 1; }
-    p.efecto({ tipo: "editor", ruta: r, usuario: p.usuario, texto: "", nuevo: true, soloLectura: false });
+    p.efecto({ tipo: "editor", ruta: r, usuario: p.usuario, texto: "", nuevo: true, linea: 1, soloLectura: false });
   }
   return 0;
 };

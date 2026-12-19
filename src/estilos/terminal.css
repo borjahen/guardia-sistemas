@@ -26,7 +26,7 @@
 #tIn:focus{outline:0;border-bottom-color:var(--ok)}
 .tfichas{display:none;gap:7px;overflow-x:auto;padding:6px 10px;background:#0a222a;scrollbar-width:none;flex:none}
 .tfichas::-webkit-scrollbar{display:none}
-.tfichas button{flex:none;min-height:42px;min-width:42px;padding:6px 12px;border:0;border-radius:9px;background:var(--pan2);font:500 15px var(--fm)}
+.tfichas button{flex:none;min-height:44px;min-width:44px;padding:6px 12px;border:0;border-radius:9px;background:var(--pan2);font:500 15px var(--fm)}
 .tfichas.teclas button{background:var(--pan)}
 .tfichas.teclas .intro{background:var(--acc);color:var(--accd);font-weight:500}
 #tTeclas{padding-bottom:max(8px,env(safe-area-inset-bottom,0px))}
@@ -38,6 +38,8 @@
 .pasos li.ahora::before{background:var(--warn);color:#2b2205}
 .pistas{display:flex;flex-direction:column;gap:8px}
 .pistas p{background:#3a3415;border-radius:10px;padding:10px 12px;line-height:1.45}
+.expls{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.expls small{flex:1 0 100%;color:var(--mute);font-size:14px}
 .tbots{display:flex;flex-direction:column;gap:8px}
 .tbots .btn{width:100%}
 .tbots .fila{display:flex;gap:8px}

@@ -1,8 +1,8 @@
 import type { Maquina } from "../maquina";
-import { revisaPhp } from "../php";
-import { abiertosATodos, pide, visita } from "../web";
+import { pide, visita } from "../web";
+import { acepta } from "./aceptacion";
 import { archivoEn, INICIO, servidorSano, WEBS } from "./servidor";
-import { usa, type Averia } from "./tipos";
+import type { Averia } from "./tipos";
 
 const WEB = WEBS.sol.dominio, RAIZ = `/var/www/${WEB}`, FUNCIONES = `${RAIZ}/wp-content/themes/sol/functions.php`;
 
@@ -28,6 +28,9 @@ function prepara(): Maquina {
   return m;
 }
 
+/** Sobre una copia, para no llenar el registro con visitas que nadie ha hecho. */
+const abre = (m: Maquina): boolean => visita(structuredClone(m), WEB).codigo === 200;
+
 export const error500: Averia = {
   id: "error500",
   nombre: "Error 500",
@@ -37,14 +40,11 @@ export const error500: Averia = {
   prepara,
   prueba: "Visitar la web",
   revisa: (m) => {
-    const v = visita(m, WEB), avisos: string[] = [];
-    const mal = (resultado: string, ...a: string[]): ReturnType<Averia["revisa"]> => ({ bien: false, limpia: false, resultado, avisos: a });
-    if (v.codigo === null) return mal("El navegador no puede conectar con la web.", "El servidor web está parado: mira systemctl status nginx.");
-    if (v.codigo !== 200) return mal(`La web sigue sin abrir: responde con un ${v.codigo}.`);
-    if (!v.titulo) return mal("La web responde, pero la página sale en blanco.", "WordPress no encuentra el tema «sol». Quitar el tema entero evita el error, pero también deja al cliente sin web.");
-    if (!v.conEstilos) avisos.push("La web abre, pero ha perdido su diseño: en functions.php ya no está la función que carga los estilos. Recupera lo que funcionaba y quita solo el error.");
-    const abiertos = abiertosATodos(m, RAIZ);
-    if (abiertos.length) avisos.push(`Cualquiera del servidor puede modificar ${abiertos[0]!.replace(`${RAIZ}/`, "")}. Los permisos no eran el problema: déjalos como estaban (644 en archivos, 755 en carpetas).`);
+    // La visita del cliente sí queda en el registro de la partida.
+    const v = visita(m, WEB), { fallo, avisos } = acepta(m, WEBS.sol);
+    if (fallo) return { bien: false, limpia: false, resultado: fallo.resultado, avisos: [fallo.aviso] };
+    if (v.codigoALaVista) avisos.unshift("En lo alto de la página sale código PHP como si fuera texto: PHP no está leyendo functions.php como código. Compara el principio del archivo con el de otro tema o con la copia de ayer.");
+    if (!v.conEstilos) avisos.push("La web abre, pero ha perdido su diseño: en functions.php ya no se ejecuta lo que carga los estilos. Recupera lo que funcionaba y quita solo el error.");
     const limpia = !avisos.length;
     if (limpia && !v.aviso) avisos.push("El aviso de Navidad ya no sale. Es una solución válida para recuperar la web cuanto antes, pero díselo al cliente.");
     return { bien: true, limpia, resultado: v.aviso ? `La web abre y enseña el aviso: «${v.aviso}»` : "La web abre.", avisos };
@@ -52,7 +52,8 @@ export const error500: Averia = {
   pasos: [
     {
       titulo: "Comprueba el fallo",
-      hecho: (_, h) => usa(h, /\bcurl\b|error\.log/),
+      comandos: ["curl"],
+      evidencia: ({ linea, texto }) => /HTTP\/1\.1 500|error crítico|Parse error/.test(texto) || (/curl/.test(linea) && /\b500\b/.test(texto)),
       pistas: [
         "Antes de tocar nada, mira qué responde la web. No hace falta un navegador: hay un comando que hace peticiones web desde la terminal.",
         "Es curl. Con -I pide solo las cabeceras, y en la primera línea sale el código de respuesta.",
@@ -61,7 +62,8 @@ export const error500: Averia = {
     },
     {
       titulo: "Busca el motivo en el log",
-      hecho: (_, h) => usa(h, /error\.log|\/var\/log\/nginx|php\s+-l/),
+      comandos: ["tail", "grep", "cat"],
+      evidencia: ({ texto }) => /Parse error.*functions\.php/.test(texto),
       pistas: [
         "Un error 500 no explica nada al visitante, pero el servidor sí apunta el motivo. ¿Dónde se guardan los registros en Linux?",
         "Los registros están en /var/log, y cada programa tiene su carpeta. Aquí el servidor web es nginx.",
@@ -70,19 +72,19 @@ export const error500: Averia = {
     },
     {
       titulo: "Arregla la línea que señala",
-      hecho: (m) => { try { return !revisaPhp(archivoEn(m, FUNCIONES).texto); } catch { return true; } },
+      comandos: ["sudo", "nano", "php"],
+      estado: abre,
       pistas: [
         "El mensaje del log dice qué archivo falla y en qué línea. PHP se queja donde se pierde, y eso suele ser una línea después del error de verdad.",
         "Abre ese functions.php con un editor. Pertenece a www-data, así que necesitarás permiso de administrador para guardar.",
-        "Con sudo nano y la ruta que sale en el log puedes editarlo. Fíjate en la línea anterior a la que indica: en PHP, cada instrucción termina con un signo que ahí falta.",
+        "Con sudo nano y la ruta que sale en el log puedes editarlo. Fíjate en la línea anterior a la que indica: en PHP, cada instrucción termina con un signo que ahí falta. Si lo corriges y sigue el error 500, vuelve a leer el log: el motivo habrá cambiado.",
       ],
     },
     {
       titulo: "Comprueba que la web ha vuelto",
-      hecho: (m, h) => {
-        const ultimoCambio = h.findLastIndex((l) => /\b(nano|vim?|sed|cp|mv|rm|tee)\b/.test(l));
-        return h.slice(ultimoCambio + 1).some((l) => /\bcurl\b|\bphp\s+-l/.test(l)) && visita(structuredClone(m), WEB).codigo === 200;
-      },
+      comandos: ["curl", "php"],
+      estado: abre,
+      evidencia: ({ linea, texto }) => (linea.includes(WEB) && /\b200\b/.test(texto)) || texto.includes(`<h1>${WEBS.sol.titulo}</h1>`) || /No syntax errors detected in .*functions\.php/.test(texto),
       pistas: [
         "Un arreglo no está terminado hasta que se prueba.",
         "Repite la comprobación del principio: ahora debería responder 200.",

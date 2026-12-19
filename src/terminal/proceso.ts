@@ -5,7 +5,7 @@ export interface Trozo { canal: 1 | 2 | "sim"; texto: string }
 
 /** Cosas que un comando abre en la interfaz. */
 export type Efecto =
-  | { tipo: "editor"; ruta: string; usuario: string; texto: string; nuevo: boolean; soloLectura: boolean }
+  | { tipo: "editor"; ruta: string; usuario: string; texto: string; nuevo: boolean; linea: number; soloLectura: boolean }
   | { tipo: "visor"; titulo: string; texto: string }
   | { tipo: "manual"; ficha: string }
   | { tipo: "limpiar" };

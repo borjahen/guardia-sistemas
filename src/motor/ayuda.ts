@@ -1,4 +1,4 @@
-import { estado, guardar, type Tema } from "./progreso";
+import { estado, guardar, ponerseAlDia, type Tema } from "./progreso";
 
 /** Cuánta ayuda se da en un tema: 0 guiado, 1 con apoyo, 2 solo. */
 export type Nivel = 0 | 1 | 2;
@@ -9,7 +9,10 @@ export const QUE_AYUDA = [
   "Sin recordatorio ni pista. El manual sigue disponible, como en el trabajo.",
 ] as const;
 
-/** Aciertos seguidos sin pista para subir desde cada nivel, y fallos seguidos para bajar. */
+/**
+ * Aciertos sin pista, sin ningún fallo en medio, para subir desde cada nivel; y fallos seguidos para bajar. Acertar
+ * con pista ni suma ni rompe la racha: pedir ayuda no se castiga.
+ */
 const PARA_SUBIR = [3, 4];
 const PARA_BAJAR = 2;
 
@@ -18,6 +21,7 @@ export const nivelDe = (tema: string): Nivel => (estado.temas[tema]?.nivel ?? 0)
 
 /** Apunta un resultado y ajusta la ayuda del tema. Devuelve hacia dónde ha cambiado, si lo ha hecho. */
 export function ajustaAyuda(tema: string, bien: boolean, conPista: boolean): "sube" | "baja" | null {
+  ponerseAlDia();
   const t: Tema = { ...(estado.temas[tema] ?? NUEVO) };
   let cambio: "sube" | "baja" | null = null;
   if (bien) {

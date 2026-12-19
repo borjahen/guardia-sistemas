@@ -4,17 +4,17 @@ import { esc } from "../motor/util";
 import { AVERIAS, type Averia } from "../terminal/averias";
 import { conectaChuleta, pintaChuleta } from "./chuleta";
 import { explicacionHTML } from "./explicacion";
-import { abreTerminal, averiaEnCurso, cierraTerminal, conectaTerminal, reanudaTerminal, type ModoAveria } from "./terminal";
+import { editorAbierto, pideSalir } from "./editor";
+import { abreTerminal, averiaAbierta, averiaEnCurso, cierraTerminal, conectaTerminal, reanudaTerminal, traeDeLaPrimeraVersion, type ModoAveria } from "./terminal";
 import { $, mostrar, vista } from "./vistas";
 
 export function abreAverias(): void {
-  const curso = averiaEnCurso();
   $("#avLista").innerHTML = AVERIAS.map((a) => {
-    const h = estado.averias[a.id], hechas = [h?.guiada && "con guía", h?.solo && "en solitario"].filter(Boolean).join(" y "), sigue = curso?.id === a.id;
+    const curso = averiaEnCurso(a.id), h = estado.averias[a.id], hechas = [h?.guiada && "con guía", h?.solo && "en solitario"].filter(Boolean).join(" y "), sigue = curso !== null;
     const b = (modo: ModoAveria, t: string, primario: boolean): string => `<button class="btn${primario && !sigue ? " primary" : ""}" data-a="${a.id}" data-m="${modo}">${t}</button>`;
     return `<li><article class="av"><div class="ticket"><div class="th"><span>Ticket</span>${esc(a.ticket.de)}</div><b>${esc(a.nombre)}</b><p>${esc(a.resumen)}</p></div>
       ${hechas ? `<p class="hecha">✓ Resuelta ${hechas}</p>` : ""}
-      <div class="bts">${sigue ? `<button class="btn primary" data-sigue>Continuar ${curso!.modo === "guiada" ? "con guía" : "en solitario"}</button>` : ""}${b("guiada", sigue ? "De cero, con guía" : "Con guía", !h?.guiada)}${b("solo", sigue ? "De cero, en solitario" : "En solitario", !!h?.guiada && !h.solo)}</div></article></li>`;
+      <div class="bts">${sigue ? `<button class="btn primary" data-sigue="${a.id}">Continuar ${curso!.modo === "guiada" ? "con guía" : "en solitario"}</button>` : ""}${b("guiada", sigue ? "De cero, con guía" : "Con guía", !h?.guiada)}${b("solo", sigue ? "De cero, en solitario" : "En solitario", !!h?.guiada && !h.solo)}</div></article></li>`;
   }).join("");
   mostrar("averias");
 }
@@ -48,22 +48,33 @@ function conocido(como: "visto" | "sabido"): void {
 }
 
 /** Vuelve a la avería que estaba en pantalla al recargar. */
-export const reanudaAveria = (): boolean => reanudaTerminal(true);
-export const aparcaAveria = (): void => cierraTerminal(false);
+export function reanudaAveria(): boolean {
+  const id = averiaAbierta();
+  return id !== null && reanudaTerminal(id);
+}
+/** Atrás desde la terminal: con el editor abierto solo cierra el editor, preguntando si hay cambios. Devuelve si se ha salido. */
+export function atrasEnAveria(): boolean {
+  if (editorAbierto()) { pideSalir(); return false; }
+  cierraTerminal(false);
+  return true;
+}
 
 let conectado = false;
 export function conectaAverias(): void {
   if (conectado) return;
   conectado = true;
+  traeDeLaPrimeraVersion();
   conectaTerminal(abreAverias, abreChuleta);
   conectaChuleta();
   $("#avLista").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("button");
-    if (b?.dataset.sigue !== undefined) reanudaTerminal();
+    if (b?.dataset.sigue) reanudaTerminal(b.dataset.sigue);
     else if (b?.dataset.a) entra(AVERIAS.find((a) => a.id === b.dataset.a)!, b.dataset.m as ModoAveria);
   });
   $("#vNext").addEventListener("click", () => conocido("visto"));
   $("#vKnow").addEventListener("click", () => conocido("sabido"));
+  // Entrar ya no marca nada como visto: las explicaciones siguen a mano en la guía.
+  $("#vYa").addEventListener("click", () => { pendientes = []; avanza(); });
   $("#vTodos").addEventListener("click", () => { pendientes.forEach((k) => marcaConocido(k, "sabido")); pendientes = []; avanza(); });
   $("#vClose").addEventListener("click", abreAverias);
   document.addEventListener("keydown", (e) => {

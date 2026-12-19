@@ -1,8 +1,8 @@
 import { anota, anyoMes, fechaAcceso, fechaHttp, fechaNginx, type Maquina } from "./maquina";
 import { sitioPara, ubicacionPara, type Sitio } from "./nginx";
-import { revisaPhp, sinComentarios } from "./php";
+import { partesPhp, revisaPhp } from "./php";
 import { activo, phpEscucha } from "./servicios";
-import { creaCarpeta, ErrorFs, escribe, existe, lee, lista, normaliza, recorre, resuelve, type Nodo } from "./vfs";
+import { creaCarpeta, ErrorFs, escribe, existe, lee, lista, normaliza, resuelve, type Nodo } from "./vfs";
 
 /** Respuesta HTTP de una web del servidor, calculada a partir del estado real de nginx, PHP, la base de datos y el disco. */
 export interface Respuesta {
@@ -108,7 +108,7 @@ function php(m: Maquina, s: Sitio, p: Peticion, destino: string, guion: string):
     queja(permiso ? `PHP message: PHP Warning:  PHP Request Startup: Failed to open stream: Permission denied in Unknown on line 0Unable to open primary script: ${guion} (Permission denied)` : "Primary script unknown");
     return dePhp(m, permiso ? 403 : 404, permiso ? "Access denied.\n" : "File not found.\n");
   }
-  const roto = primerFallo(m, guion, codigo);
+  const roto = primerFallo(m, guion, codigo) ?? ganchoRoto(m, guion);
   if (roto) {
     queja(`PHP message: PHP ${roto.clase}:  ${roto.mensaje}`);
     return dePhp(m, 500, avisoWp("<p>Ha habido un error crítico en esta web.</p>"), NO_CACHE);
@@ -147,15 +147,34 @@ function primerFallo(m: Maquina, guion: string, codigo: string): { clase: string
   return null;
 }
 
+/** Ganchos que WordPress ejecuta en cualquier petición y los que solo tocan al pintar la portada. */
+const SIEMPRE = ["plugins_loaded", "after_setup_theme", "init", "wp_loaded"], EN_PORTADA = ["template_redirect", "wp_enqueue_scripts", "wp_head", "wp_body_open", "wp_footer"];
+/** Un add_action que apunta a una función que no existe: PHP lo acepta al leerlo, pero se para cuando WordPress lo ejecuta. */
+function ganchoRoto(m: Maquina, guion: string): { clase: string; mensaje: string } | null {
+  const raiz = raizWordPress(m, guion);
+  if (!raiz || !existe(m, "www-data", `${raiz}/wp-config.php`)) return null;
+  const tema = partesPhp(leeO(m, `${rutaTema(m, raiz)}/functions.php`)).activo;
+  const plugins = ((): string => { try { return lista(m, "root", `${raiz}/wp-content/plugins`).map(([n]) => partesPhp(leeO(m, `${raiz}/wp-content/plugins/${n}/${n}.php`)).activo).join("\n"); } catch { return ""; } })();
+  const codigo = `${plugins}\n${partesPhp(leeO(m, `${raiz}/wp-config.php`)).activo}\n${tema}`;
+  const hay = new Set([...codigo.matchAll(/\bfunction\s+&?\s*(\w+)\s*\(/gi)].map((x) => x[1]!.toLowerCase()));
+  const tocan = /\/wp-(admin|login)/.test(guion) ? SIEMPRE : [...SIEMPRE, ...EN_PORTADA];
+  for (const [, , gancho, , funcion] of codigo.matchAll(/\badd_(?:action|filter)\s*\(\s*(['"])(\w+)\1\s*,\s*(['"])(\w+)\3/g)) {
+    // Las funciones del propio WordPress no están en estos archivos.
+    if (!tocan.includes(gancho!) || hay.has(funcion!.toLowerCase()) || /^(wp_|_wp_|__return_|rest_|print_|feed_|locale_|rel_)/.test(funcion!)) continue;
+    return { clase: "Fatal error", mensaje: `Uncaught TypeError: call_user_func_array(): Argument #1 ($callback) must be a valid callback, function "${funcion}" not found or invalid function name in ${raiz}/wp-includes/class-wp-hook.php:324` };
+  }
+  return null;
+}
+
 /** Portada tal como la montaría el tema. Si el tema no está, WordPress responde 200 con la página vacía. */
 function portada(m: Maquina, raiz: string, nombre: string): string {
   const tema = rutaTema(m, raiz);
   if (!existe(m, "www-data", `${tema}/index.php`)) return "";
-  const f = sinComentarios(leeO(m, `${tema}/functions.php`));
-  const engancha = (gancho: string): boolean => new RegExp(`add_action\\(\\s*['"]${gancho}['"]`).test(f);
+  const { activo: f, suelto } = partesPhp(leeO(m, `${tema}/functions.php`));
+  const engancha = (gancho: string): boolean => new RegExp(`add_action\\s*\\(\\s*['"]${gancho}['"]`).test(f);
   const titulo = /Description:\s*(.+)/.exec(leeO(m, `${tema}/style.css`))?.[1] ?? nombre;
   const aviso = engancha("wp_body_open") ? /class="aviso">/.exec(f) && /\$texto\s*=\s*(['"])(.*?)\1/.exec(f)?.[2] : null;
-  return [
+  return (suelto.trim() ? `${suelto.trim()}\n` : "") + [
     "<!DOCTYPE html>", '<html lang="es">', "<head>", '<meta charset="UTF-8">', `<title>${titulo}</title>`,
     ...(engancha("wp_enqueue_scripts") ? [`<link rel="stylesheet" id="tema-css" href="https://${nombre}${tema.slice(raiz.length)}/style.css" media="all">`] : []),
     "</head>", "<body>", ...(aviso ? [`<p class="aviso">${aviso}</p>`] : []), `<h1>${titulo}</h1>`, "</body>", "</html>", "",
@@ -163,19 +182,19 @@ function portada(m: Maquina, raiz: string, nombre: string): string {
 }
 
 /* ---------- lo que ve el cliente ---------- */
-export interface Visita { codigo: number | null; titulo: string; conEstilos: boolean; aviso: string; vacia: boolean }
+export interface Visita { codigo: number | null; titulo: string; conEstilos: boolean; aviso: string; sinBaseDeDatos: boolean; /** Enseña código PHP como si fuera texto. */ codigoALaVista: boolean }
 /** Visita la portada como un cliente con su navegador. */
 export function visita(m: Maquina, nombre: string): Visita {
   const r = pide(m, { nombre, puerto: 443, ruta: "/", metodo: "GET", cliente: CLIENTE, agente: "Mozilla/5.0" });
   const saca = (re: RegExp): string => re.exec(r?.cuerpo ?? "")?.[1] ?? "";
-  return { codigo: r?.codigo ?? null, titulo: saca(/<h1>(.*?)<\/h1>/), conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: saca(/class="aviso">(.*?)</), vacia: r?.codigo === 200 && !r.cuerpo.trim() };
+  return { codigo: r?.codigo ?? null, titulo: r?.codigo === 200 ? saca(/<h1>(.*?)<\/h1>/) : "", conEstilos: /id="tema-css"/.test(r?.cuerpo ?? ""), aviso: saca(/class="aviso">(.*?)</), sinBaseDeDatos: /conexión con la base de datos/.test(r?.cuerpo ?? ""), codigoALaVista: r?.codigo === 200 && /^\s*(?!<!DOCTYPE)\S/.test(r.cuerpo) };
 }
 
 export interface Subida { bien: boolean; mensaje: string }
 /** Sube una imagen a la biblioteca de medios, con el usuario y los permisos con los que trabaja PHP. */
 export function subeImagen(m: Maquina, nombre: string, archivo = "escaparate.webp"): Subida {
   const v = pide(m, { nombre, puerto: 443, ruta: "/wp-admin/async-upload.php", metodo: "POST", cliente: CLIENTE, agente: "Mozilla/5.0" });
-  if (!v || v.codigo >= 500) return { bien: false, mensaje: v ? "Ha habido un error crítico en esta web." : "No se puede conectar con la web." };
+  if (!v || v.codigo !== 200) return { bien: false, mensaje: !v ? "No se puede conectar con la web." : v.codigo >= 500 ? "Ha habido un error crítico en esta web." : `«${archivo}» no se ha podido subir: el servidor ha rechazado el envío con un error ${v.codigo}.` };
   const s = sitioPara(m, nombre, 443)!, uploads = `${s.raiz}/wp-content/uploads`, mes = anyoMes(m.ahora);
   let ruta = uploads;
   for (const parte of mes.split("/")) {
@@ -185,17 +204,15 @@ export function subeImagen(m: Maquina, nombre: string, archivo = "escaparate.web
       return { bien: false, mensaje: `«${archivo}» no se ha podido subir. No se ha podido crear el directorio wp-content/uploads/${mes}. ¿Tiene su directorio superior permiso de escritura por parte del servidor?` };
     }
   }
+  // Como WordPress, si el nombre ya está cogido busca uno libre: foto.webp, foto-1.webp…
+  let libre = archivo;
+  for (let i = 1; existe(m, "root", `${ruta}/${libre}`); i++) libre = archivo.replace(/(\.\w+)$/, `-${i}$1`);
   try {
-    escribe(m, "www-data", `${ruta}/${archivo}`, "", m.ahora);
-    const n = resuelve(m, "www-data", `${ruta}/${archivo}`).nodo;
+    escribe(m, "www-data", `${ruta}/${libre}`, "", m.ahora);
+    const n = resuelve(m, "www-data", `${ruta}/${libre}`).nodo;
     if (n.tipo === "archivo") n.binario = { clase: "RIFF (little-endian) data, Web/P image", bytes: 184_320 };
-    return { bien: true, mensaje: `«${archivo}» se ha subido a la biblioteca de medios.` };
+    return { bien: true, mensaje: `«${libre}» se ha subido a la biblioteca de medios.` };
   } catch {
     return { bien: false, mensaje: `«${archivo}» no se ha podido subir. El archivo subido no se ha podido mover a wp-content/uploads/${mes}.` };
   }
-}
-
-/** Archivos y carpetas que cualquiera del servidor puede modificar. */
-export function abiertosATodos(m: Maquina, raiz: string): string[] {
-  return [...recorre(resuelve(m, "root", raiz).nodo, raiz)].filter(([, n]) => n.tipo !== "enlace" && (n.modo & 0o002) !== 0).map(([r]) => r);
 }

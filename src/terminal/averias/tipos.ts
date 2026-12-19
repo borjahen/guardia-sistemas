@@ -1,4 +1,5 @@
 import type { Maquina } from "../maquina";
+import type { Hecha } from "./guia";
 
 /** Lo que se ve al revisar el arreglo. `bien` es que funciona; `limpia`, que además no deja un problema peor. */
 export interface Revision {
@@ -12,8 +13,12 @@ export interface Revision {
 
 export interface PasoAveria {
   titulo: string;
-  /** Se cumple según lo tecleado o el estado del servidor: vale cualquier camino. */
-  hecho: (m: Maquina, historial: readonly string[]) => boolean;
+  /** Comandos que ayudan en este paso, para poder abrir su explicación. */
+  comandos: string[];
+  /** Diagnósticos: la orden encontró lo que buscaba. Se mira lo que enseñó, no cómo se escribió. */
+  evidencia?: (o: Hecha) => boolean;
+  /** Arreglos: cómo tiene que estar el servidor. Vale cualquier camino. */
+  estado?: (m: Maquina) => boolean;
   /** De menos a más. La última orienta casi del todo, pero no da la línea completa. */
   pistas: string[];
 }
@@ -36,6 +41,3 @@ export interface Averia {
   porque: string;
   alternativas: string;
 }
-
-/** Si alguna de las órdenes tecleadas encaja. */
-export const usa = (historial: readonly string[], re: RegExp): boolean => historial.some((l) => re.test(l));

@@ -1,6 +1,7 @@
 import { ZONAS } from "../contenido/zonas";
 import type { Leccion, Zona } from "../contenido/tipos";
 import { RETOS, ZONA } from "./indice";
+import { leeDato, ponDato } from "./almacen";
 import { hoy, sumaDias } from "./util";
 
 /** Registro de un reto: caja de repaso (0-5), aciertos, fallos, XP y día en que vuelve a tocar. */
@@ -10,6 +11,8 @@ export interface Registro {
   fallos: number;
   xp: number;
   toca: string;
+  /** El último intento fue un fallo. */
+  fallado?: boolean;
 }
 
 /** Nivel de ayuda de un tema (lección) y rachas que lo mueven. */
@@ -45,7 +48,7 @@ export function normaliza(v: unknown): Estado {
   if (!esObjeto(v)) return e;
   const n = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? Math.max(0, x) : 0);
   if (esObjeto(v.retos)) for (const [id, r] of Object.entries(v.retos)) {
-    if (esObjeto(r)) e.retos[id] = { caja: Math.min(5, n(r.caja)), aciertos: n(r.aciertos), fallos: n(r.fallos), xp: n(r.xp), toca: typeof r.toca === "string" ? r.toca : "" };
+    if (esObjeto(r)) e.retos[id] = { caja: Math.min(5, n(r.caja)), aciertos: n(r.aciertos), fallos: n(r.fallos), xp: n(r.xp), toca: typeof r.toca === "string" ? r.toca : "", ...(r.fallado === true ? { fallado: true } : {}) };
   }
   if (esObjeto(v.dias)) for (const [d, c] of Object.entries(v.dias)) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && n(c) > 0) e.dias[d] = n(c);
   if (esObjeto(v.conocidos)) for (const [k, c] of Object.entries(v.conocidos)) if (c === "visto" || c === "sabido") e.conocidos[k] = c;
@@ -57,13 +60,31 @@ export function normaliza(v: unknown): Estado {
 
 export let estado: Estado = vacio();
 
+/** Lo último que esta pestaña leyó o escribió. Si lo guardado es otra cosa, lo ha cambiado otra pestaña. */
+let ultimo: string | null = null;
+
 export function cargar(): void {
-  try { estado = normaliza(JSON.parse(localStorage.getItem(CLAVE) ?? "null")); } catch { estado = vacio(); }
+  ultimo = leeDato(CLAVE);
+  try { estado = normaliza(JSON.parse(ultimo ?? "null")); } catch { estado = vacio(); }
+}
+
+/**
+ * Recoge lo que haya guardado otra pestaña. Se llama antes de cada cambio, así que funciona también si esta pestaña
+ * estaba dormida. Devuelve true si había algo nuevo.
+ */
+export function ponerseAlDia(): boolean {
+  const g = leeDato(CLAVE);
+  if (g === null || g === ultimo) return false;
+  cargar();
+  return true;
 }
 
 /** Devuelve false si el navegador no deja guardar (modo privado, sin espacio). */
 export function guardar(): boolean {
-  try { localStorage.setItem(CLAVE, JSON.stringify(estado)); return true; } catch { return false; }
+  const t = JSON.stringify(estado);
+  if (!ponDato(CLAVE, t)) return false;
+  ultimo = t;
+  return true;
 }
 
 function apuntaDia(): void {
@@ -73,6 +94,7 @@ function apuntaDia(): void {
 
 /** Apunta la primera respuesta a un reto en la ronda y devuelve la XP ganada. */
 export function registra(id: string, bien: boolean, xp: number): number {
+  ponerseAlDia();
   const t = hoy();
   const r: Registro = { ...(estado.retos[id] ?? { caja: 0, aciertos: 0, fallos: 0, xp: 0, toca: "" }) };
   if (id === "subred") { if (bien) r.aciertos++; else r.fallos++; }
@@ -80,7 +102,8 @@ export function registra(id: string, bien: boolean, xp: number): number {
     if (!r.toca || r.toca <= t) { r.caja = Math.min(r.caja + 1, 5); r.toca = sumaDias(t, INTERVALOS[r.caja]!); }
     else xp = Math.min(xp, 2);
     r.aciertos++;
-  } else { r.caja = Math.max(0, r.caja - 2); r.fallos++; r.toca = t; }
+    delete r.fallado;
+  } else { r.fallado = true; r.caja = Math.max(0, r.caja - 2); r.fallos++; r.toca = t; }
   r.xp += xp;
   estado.retos[id] = r;
   apuntaDia();
@@ -90,21 +113,32 @@ export function registra(id: string, bien: boolean, xp: number): number {
 
 /** XP de propina por acertar en la repetición un reto ya apuntado. */
 export function propina(id: string, xp: number): void {
+  ponerseAlDia();
   const r = estado.retos[id];
   if (r && xp) { r.xp += xp; guardar(); }
 }
 
-/** Cierra una avería: guarda la nota en la chuleta y da XP solo la primera vez en cada modo. */
-export function cierraAveria(nota: Omit<Nota, "fecha">, xp: number): number {
+/**
+ * Cierra una avería: guarda la nota en la chuleta y da XP solo la primera vez en cada modo. Si no se puede guardar,
+ * lo deja todo como estaba y devuelve null.
+ */
+export function cierraAveria(nota: Omit<Nota, "fecha">, xp: number): number | null {
+  ponerseAlDia();
+  const antes = structuredClone(estado);
   const a = (estado.averias[nota.averia] ??= {}), gana = a[nota.modo] ? 0 : xp;
   if (gana) a[nota.modo] = gana;
   estado.chuleta.unshift({ ...nota, fecha: hoy() });
   apuntaDia();
-  guardar();
-  return gana;
+  if (guardar()) return gana;
+  estado = antes;
+  return null;
 }
 export function borraNota(i: number): void {
-  estado.chuleta.splice(i, 1);
+  // Si otra pestaña ha añadido notas, la posición ya no vale: se busca la misma nota.
+  const nota = JSON.stringify(estado.chuleta[i]);
+  ponerseAlDia();
+  const aqui = estado.chuleta.findIndex((n) => JSON.stringify(n) === nota);
+  if (aqui >= 0) estado.chuleta.splice(aqui, 1);
   guardar();
 }
 
@@ -147,6 +181,6 @@ export const repasosDeHoy = (): string[] =>
   RETOS.filter(({ reto }) => estado.retos[reto.id] && estado.retos[reto.id]!.toca <= hoy())
     .sort((a, b) => estado.retos[a.reto.id]!.caja - estado.retos[b.reto.id]!.caja).map((u) => u.reto.id);
 export const fallosPendientes = (): string[] =>
-  RETOS.filter(({ reto }) => { const r = estado.retos[reto.id]; return r && r.fallos > 0 && r.caja <= 1; }).map((u) => u.reto.id);
+  RETOS.filter(({ reto }) => { const r = estado.retos[reto.id]; return r && (r.fallado || (r.fallos > 0 && r.caja <= 1)); }).map((u) => u.reto.id);
 
 export const todasLasLecciones = (): Leccion[] => ZONAS.flatMap((z) => z.lecciones);

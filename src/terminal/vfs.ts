@@ -16,6 +16,8 @@ export interface Archivo extends NodoBase {
   texto: string;
   /** Para binarios simulados: lo que diría `file` y su tamaño. El texto queda vacío. */
   binario?: { clase: string; bytes: number };
+  /** Punto de conexión entre procesos, como el de PHP. En `ls -l` sale con una s. */
+  socket?: boolean;
 }
 export interface Carpeta extends NodoBase {
   tipo: "carpeta";
@@ -153,10 +155,23 @@ const grupoDe = (d: Disco, usuario: string): string => {
 };
 export const grupoPrincipal = grupoDe;
 
+/** Ruta a la que apunta un enlace, o null si la ruta no es un enlace. */
+function enlaceFinal(d: Disco, usuario: string, ruta: string): string | null {
+  try {
+    const r = resuelve(d, usuario, ruta, { sinSeguir: true });
+    return r.nodo.tipo === "enlace" ? normaliza(r.nodo.destino, padreDe(r.ruta)) : null;
+  } catch { return null; }
+}
+
 /** Escribe en un archivo, creándolo si hace falta. El contenido se conserva byte a byte. */
 export function escribe(d: Disco, usuario: string, ruta: string, texto: string, fecha: number, opts: { anade?: boolean } = {}): void {
   let nodo: Nodo | null = null;
-  try { nodo = resuelve(d, usuario, ruta).nodo; } catch (e) { if (!(e instanceof ErrorFs) || e.codigo !== "ENOENT") throw e; }
+  try { nodo = resuelve(d, usuario, ruta).nodo; } catch (e) {
+    if (!(e instanceof ErrorFs) || e.codigo !== "ENOENT") throw e;
+    // Un enlace cuyo destino no existe: se crea el destino, no un archivo en lugar del enlace.
+    const r = enlaceFinal(d, usuario, ruta);
+    if (r) { escribe(d, usuario, r, texto, fecha, opts); return; }
+  }
   if (nodo) {
     if (nodo.tipo === "carpeta") throw new ErrorFs("EISDIR");
     if (nodo.tipo !== "archivo") throw new ErrorFs("ENOENT");
@@ -221,7 +236,7 @@ export function* recorre(nodo: Nodo, ruta: string): Generator<[string, Nodo]> {
 
 /* ---------- permisos en texto ---------- */
 export function modoTexto(n: Nodo): string {
-  const tipo = n.tipo === "carpeta" ? "d" : n.tipo === "enlace" ? "l" : "-";
+  const tipo = n.tipo === "carpeta" ? "d" : n.tipo === "enlace" ? "l" : n.socket ? "s" : "-";
   const tres = (v: number): string => (v & 4 ? "r" : "-") + (v & 2 ? "w" : "-") + (v & 1 ? "x" : "-");
   const m = n.tipo === "enlace" ? 0o777 : n.modo;
   return tipo + tres((m >> 6) & 7) + tres((m >> 3) & 7) + tres(m & 7);

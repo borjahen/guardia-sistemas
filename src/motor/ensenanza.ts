@@ -3,7 +3,7 @@ import { FICHAS } from "../contenido/fichas";
 import { MUESTRAS } from "../contenido/muestras";
 import type { Explicacion, Reto, Shell } from "../contenido/tipos";
 import { buscaFicha, fichasEnTexto, nombreFicha } from "./desglose";
-import { estado, guardar } from "./progreso";
+import { estado, guardar, ponerseAlDia } from "./progreso";
 import { conPunto, mayuscula } from "./util";
 
 const REDIRECCIONES = new Set([">", ">>", "2>", "2>/dev/null", "&>", "<"]);
@@ -56,6 +56,7 @@ export const areaExplicacion = (k: string): Shell => FICHAS[k]?.area ?? (k === "
 export const conoce = (k: string): boolean => Object.hasOwn(estado.conocidos, k);
 
 export function marcaConocido(k: string, como: "visto" | "sabido"): void {
+  ponerseAlDia();
   if (conoce(k)) return;
   estado.conocidos[k] = como;
   guardar();

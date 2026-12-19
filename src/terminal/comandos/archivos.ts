@@ -226,6 +226,11 @@ const mv: Comando = (p) => {
       if (o.has("n") && existe(p.m, p.usuario, d)) continue;
       const padre = resuelve(p.m, p.usuario, normaliza("..", de)).nodo;
       if (!puede(p.m, p.usuario, padre, "w")) throw new ErrorFs("EACCES");
+      // Como rename(2): una carpeta solo puede ocupar el sitio de otra vacía.
+      const ya = existe(p.m, p.usuario, d) ? resuelve(p.m, p.usuario, d, { sinSeguir: true }).nodo : null;
+      if (ya?.tipo === "carpeta" && n.tipo !== "carpeta") { p.err(`mv: no se puede sobrescribir el directorio '${d}' con '${x}', que no es un directorio`); codigo = 1; continue; }
+      if (ya && ya.tipo !== "carpeta" && n.tipo === "carpeta") { p.err(`mv: no se puede sobrescribir '${d}', que no es un directorio, con el directorio '${x}'`); codigo = 1; continue; }
+      if (ya?.tipo === "carpeta" && Object.keys(ya.hijos).length) { p.err(`mv: no se puede sobrescribir '${d}': El directorio no está vacío`); codigo = 1; continue; }
       coloca(p.m, p.usuario, d, n, p.m.ahora);
       if (padre.tipo === "carpeta") { delete padre.hijos[nombreDe(de)]; padre.fecha = p.m.ahora; }
       if (o.has("v")) p.sal(`renombrado '${x}' -> '${d}'`);
@@ -279,6 +284,7 @@ const file: Comando = (p) => {
       if (n.tipo === "carpeta") dice = "directory";
       else if (n.tipo === "enlace") dice = `symbolic link to ${n.destino}`;
       else if (!puede(p.m, p.usuario, n, "r")) dice = "regular file, no read permission";
+      else if (n.socket) dice = "socket";
       else if (n.binario) dice = n.binario.clase;
       else if (!n.texto) dice = "empty";
       else {

@@ -13,9 +13,10 @@ export default defineConfig({
       transformIndexHtml: () => [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: CSP }, injectTo: "head-prepend" }],
     },
     VitePWA({
-      registerType: "autoUpdate",
+      registerType: "prompt",
       injectRegister: false,
-      workbox: { globPatterns: ["**/*.{js,css,html,json,woff2,svg,png,txt}"], maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
+      // clientsClaim, sin skipWaiting: la página queda controlada desde la primera visita y la versión nueva espera.
+      workbox: { clientsClaim: true, globPatterns: ["**/*.{js,css,html,json,woff2,svg,png,txt}"], maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
       manifest: {
         name: "Guardia de sistemas",
         short_name: "Guardia",

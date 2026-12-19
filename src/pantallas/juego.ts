@@ -3,13 +3,15 @@ import { ajustaAyuda, nivelDe, NIVELES, QUE_AYUDA, type Nivel } from "../motor/a
 import { fichasDeReto, nombreFicha } from "../motor/desglose";
 import { comandosDeReto, faltanPorVer, marcaConocido } from "../motor/ensenanza";
 import { fichasDeComando, RETO, ZONA } from "../motor/indice";
+import { leeDato, ponDato, quitaDato } from "../motor/almacen";
 import { propina, registra } from "../motor/progreso";
-import type { Modo, Turno } from "../motor/sesiones";
+import { MODOS, type Modo, type Turno } from "../motor/sesiones";
 import { bitsHTML, generaSubred, type RetoSubred } from "../motor/subredes";
 import { baraja, dos, esc, iguales } from "../motor/util";
 import { correccion } from "./correccion";
 import { explicacionHTML, recordatorioHTML } from "./explicacion";
 import { abreManual, cierraManual, manualAbierto } from "./manual";
+import { pregunta, preguntando } from "./pregunta";
 import { pintaResultado } from "./resultado";
 import { $, mostrar, vista } from "./vistas";
 
@@ -35,6 +37,8 @@ export interface Partida {
   vistos: string[];
   inicio: number;
   consultas: number;
+  /** El turno `i` ya está respondido y apuntado: al recargar se pasa al siguiente. */
+  respondido: boolean;
 }
 
 interface Opcion { texto: string; bien: boolean; blanco?: boolean }
@@ -84,11 +88,12 @@ function actual(): RetoEnJuego {
 /* ---------- la ronda ---------- */
 export function empieza(modo: Modo, turnos: Turno[], arg: string | null = null): void {
   if (!turnos.length) return;
-  P = { modo, arg, turnos, i: 0, respuestas: [], xp: 0, vistos: [], inicio: Date.now(), consultas: 0 };
+  P = { modo, arg, turnos, i: 0, respuestas: [], xp: 0, vistos: [], inicio: Date.now(), consultas: 0, respondido: false };
   abrePartida();
 }
 
 function abrePartida(): void {
+  jugada = { modo: P!.modo, arg: P!.arg };
   mostrar("play");
   clearInterval(reloj);
   $("#pTimer").hidden = true;
@@ -97,25 +102,35 @@ function abrePartida(): void {
 }
 
 function guardaPartida(): void {
-  try {
-    if (P) localStorage.setItem(CLAVE_PARTIDA, JSON.stringify({ ...P, respuestas: P.respuestas.map((r) => ({ ...r, reto: r.reto.tipo === "subred" ? r.reto : r.reto.id })) }));
-    else localStorage.removeItem(CLAVE_PARTIDA);
-  } catch { /* sin almacenamiento, la ronda solo vive en esta pestaña */ }
+  // Sin almacenamiento, la ronda solo vive en esta pestaña.
+  if (P) ponDato(CLAVE_PARTIDA, JSON.stringify({ ...P, respuestas: P.respuestas.map((r) => ({ ...r, reto: r.reto.tipo === "subred" ? r.reto : r.reto.id })) }));
+  else quitaDato(CLAVE_PARTIDA);
 }
 
 /** Continúa la ronda que quedó a medias al recargar o cerrar. */
 export function reanuda(): boolean {
   try {
-    const g = JSON.parse(localStorage.getItem(CLAVE_PARTIDA) ?? "null");
-    if (!g || !Array.isArray(g.turnos) || !Array.isArray(g.respuestas)) return false;
+    const g = JSON.parse(leeDato(CLAVE_PARTIDA) ?? "null");
+    if (!g || !MODOS.includes(g.modo) || !Array.isArray(g.turnos) || !Array.isArray(g.respuestas)) return false;
     const vale = (t: Turno): boolean => (typeof t === "string" ? RETO.has(t) : t?.tipo === "subred");
     if (!g.turnos.length || !g.turnos.every(vale) || !(g.i >= 0 && g.i < g.turnos.length)) return false;
-    P = { ...g, respuestas: g.respuestas.map((r: { reto: Turno }) => ({ ...r, reto: typeof r.reto === "string" ? RETO.get(r.reto)!.reto : r.reto })) };
+    if (!g.respuestas.every((r: { reto: Turno } | null) => r && vale(r.reto))) return false;
+    // Una ronda guardada por otra versión puede no traer todos los campos.
+    const num = (x: unknown, si: number): number => (typeof x === "number" && Number.isFinite(x) ? x : si);
+    P = { modo: g.modo, arg: typeof g.arg === "string" ? g.arg : null, turnos: g.turnos, i: g.i, xp: num(g.xp, 0), inicio: num(g.inicio, Date.now()), consultas: num(g.consultas, 0), vistos: Array.isArray(g.vistos) ? g.vistos : [], respondido: g.respondido === true, respuestas: g.respuestas.map((r: { reto: Turno }) => ({ ...r, reto: typeof r.reto === "string" ? RETO.get(r.reto)!.reto : r.reto })) };
   } catch { return false; }
+  if ((P.modo === "zona" || P.modo === "leccion") && !P.arg) { P = null; return false; }
+  if (P.respondido) {
+    P.respondido = false;
+    P.i++;
+    if (P.i >= P.turnos.length) { termina(); return true; }
+  }
   abrePartida();
   return true;
 }
-export const modoEnJuego = (): { modo: Modo; arg: string | null } | null => P && { modo: P.modo, arg: P.arg };
+let jugada: { modo: Modo; arg: string | null } | null = null;
+/** Modo de la última ronda abierta, para poder repetirla aunque ya haya terminado. */
+export const modoEnJuego = (): { modo: Modo; arg: string | null } | null => jugada;
 
 function arrancaReloj(): void {
   const tic = (): void => {
@@ -137,10 +152,17 @@ export function abandona(): void {
   alSalir();
 }
 
+/** Con respuestas ya dadas, salir se confirma: la ronda se pierde (lo respondido sigue apuntado). */
+export async function pideSalir(): Promise<void> {
+  if (P?.respuestas.length && !(await pregunta(esExamen() ? "¿Dejar el simulacro?" : "¿Dejar la ronda?", "Lo que ya has respondido queda apuntado, pero la ronda no se podrá continuar.", "Salir", "Seguir jugando"))) return;
+  if (P) abandona();
+}
+
 function termina(): void {
   clearInterval(reloj);
   const p = P;
   if (!p) return;
+  jugada = { modo: p.modo, arg: p.arg };
   P = null;
   guardaPartida();
   pintaResultado(p);
@@ -158,6 +180,7 @@ function siguiente(): void {
     return;
   }
   P.i++;
+  P.respondido = false;
   if (P.i >= P.turnos.length) termina(); else pintaReto();
 }
 
@@ -454,18 +477,21 @@ function compruebaPaso(r: RetoCaso): void {
 
 function cierra(bien: boolean, enBlanco = false, caso?: { cuerpo: string; ultimoBien: boolean }): void {
   const p = P!, r = actual(), clave = r.tipo === "subred" ? `g${p.i}` : r.id;
-  const primera = !p.vistos.includes(clave);
+  const primera = r.tipo === "subred" ? !r.repetida : !p.vistos.includes(clave);
   if (primera) p.vistos.push(clave);
   A.cerrado = true;
   let xp = bien ? (primera ? XP[r.tipo] : 3) : 0;
   if (bien && A.pista) xp = Math.ceil(xp / 2);
-  if (primera) xp = registra(r.id, bien, xp);
+  // Dejar en blanco en el simulacro no es fallar: no se apunta ni programa un repaso.
+  if (primera && !enBlanco) xp = registra(r.id, bien, xp);
   else if (bien) propina(r.id, xp);
   p.xp += xp;
   p.respuestas.push({ reto: r, bien, enBlanco, primera, dada: loQueDijo(r) });
-  if (esExamen()) { setTimeout(siguiente, 120); return; }
+  p.respondido = true;
+  if (esExamen()) { guardaPartida(); setTimeout(siguiente, 120); return; }
   // Lo fallado vuelve al final de la ronda (en subredes, con otros números).
-  if (!bien && primera) p.turnos.push(r.tipo === "subred" ? generaSubred(r.clase) : r.id);
+  if (!bien && primera) p.turnos.push(r.tipo === "subred" ? { ...generaSubred(r.clase), repetida: true } : r.id);
+  guardaPartida();
   const cambio = primera ? ajustaAyuda(temaDe(r), bien, A.pista) : null;
   const puntos = xp ? `+${xp} XP` : "";
   const aviso = cambio ? avisoNivel(r, cambio) : "";
@@ -502,9 +528,9 @@ function vibra(): void { try { navigator.vibrate?.(60); } catch { /* no disponib
 /* ---------- eventos ---------- */
 function teclado(e: KeyboardEvent): void {
   if (manualAbierto()) { if (e.key === "Escape") { e.preventDefault(); cierraManual(); } return; }
-  if (vista() !== "play" || !P || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (vista() !== "play" || !P || preguntando() || e.ctrlKey || e.metaKey || e.altKey) return;
   const destino = e.target instanceof HTMLElement ? e.target.closest("button") : null;
-  if (e.key === "Escape") { abandona(); return; }
+  if (e.key === "Escape") { e.preventDefault(); void pideSalir(); return; }
   if (!$("#pSheet").hidden) {
     if (e.key === "Enter" && !destino?.classList.contains("chipm")) { e.preventDefault(); siguiente(); }
     return;
@@ -537,6 +563,6 @@ export function conectaJuego(salir: () => void): void {
   $("#pMan").addEventListener("click", () => { if (ensenando) abreManual([ensenando]); else consultaManual(); });
   $("#sNext").addEventListener("click", siguiente);
   $("#sMore").addEventListener("click", (e) => { const c = (e.target as HTMLElement).closest<HTMLElement>(".chipm"); if (c) consultaManual(c.dataset.k); });
-  $("#pClose").addEventListener("click", abandona);
+  $("#pClose").addEventListener("click", () => void pideSalir());
   document.addEventListener("keydown", teclado);
 }

@@ -14,3 +14,13 @@ code{overflow-wrap:anywhere;background:#0a222a;padding:1px 6px;border-radius:5px
 .band{padding-left:max(4vw,16px,env(safe-area-inset-left,0px));padding-right:max(4vw,16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1240px;margin:0 auto}
 a{color:var(--ink)}
+.oculto{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+/* Confirmación y aviso de versión nueva */
+.pregunta{border:0;border-radius:16px;background:var(--pan);color:var(--ink);padding:20px;width:min(440px,calc(100vw - 32px));box-shadow:0 20px 60px #000a}
+.pregunta::backdrop{background:#04141ad9}
+.pregunta h3{font-size:22px;margin-bottom:10px}
+.pregunta p{color:var(--mute)}
+.qb{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.qb .btn{flex:1 1 auto}
+.nueva{background:#3a3415}
+.nueva .wrap{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 0}

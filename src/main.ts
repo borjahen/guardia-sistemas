@@ -1,11 +1,12 @@
 import "./estilos/index.css";
 import { registerSW } from "virtual:pwa-register";
-import { cargar, guardar } from "./motor/progreso";
+import { leeDato } from "./motor/almacen";
+import { cargar, guardar, ponerseAlDia } from "./motor/progreso";
 import { rondaDiaria, rondaFallos, rondaLeccion, rondaSubredes, rondaZona, simulacro, type Modo, type Turno } from "./motor/sesiones";
 import { pintaInicio } from "./pantallas/inicio";
-import { abandona, conectaJuego, empieza, modoEnJuego, reanuda } from "./pantallas/juego";
+import { conectaJuego, empieza, modoEnJuego, pideSalir, reanuda } from "./pantallas/juego";
 import { conectaManual, pintaManual } from "./pantallas/manual";
-import { $, mostrar, vista } from "./pantallas/vistas";
+import { $, mostrar, retieneAtras, vista } from "./pantallas/vistas";
 import { abreZona, pintaZona, zonaAbierta } from "./pantallas/zona";
 
 let origen: "home" | "zone" = "home";
@@ -58,11 +59,18 @@ function conecta(): void {
   $("#racks").addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>(".rack"); if (b) abreZona(b.dataset.z!); });
   $("#lessons").addEventListener("click", (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>(".les"); if (b) juega("leccion", b.dataset.l!); });
   addEventListener("popstate", () => {
-    origen = "home";
-    if (vista() === "play") abandona();
-    else if (vista() === "term") void conTerminal((t) => { t.aparcaAveria(); irASala(); });
+    if (vista() === "play") {
+      // Mientras se pregunta si salir, la entrada del historial tiene que seguir ahí.
+      origen = "home";
+      retieneAtras();
+      void pideSalir();
+    } else if (vista() === "term") void conTerminal((t) => { if (t.atrasEnAveria()) irASala(); else retieneAtras(); });
     else if (vista() !== "home") irASala();
   });
+  // Otra pestaña ha guardado algo: se recoge y, si se está viendo el progreso, se repinta.
+  const repasa = (): void => { if (ponerseAlDia()) { if (vista() === "home") pintaInicio(); else if (vista() === "zone") pintaZona(); } };
+  addEventListener("storage", repasa);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) repasa(); });
   conectaManual();
   conectaJuego(volver);
 }
@@ -74,8 +82,21 @@ pintaInicio();
 if (reanuda()) ultima = modoEnJuego()!;
 else {
   mostrar("home");
-  if (localStorage.getItem("guardia.averia.v1")) void conTerminal((t) => t.reanudaAveria());
+  if (["", ".error500", ".permisos", ".servicio"].some((x) => leeDato(`guardia.averia.v1${x}`)?.includes('"abierta":true'))) void conTerminal((t) => t.reanudaAveria());
 }
 // Pide al navegador que no borre el progreso si anda justo de espacio.
 void navigator.storage?.persist?.();
-registerSW({ immediate: true });
+
+/**
+ * Una versión nueva espera a que el jugador la pida: recargar sola podría pillarlo a mitad de un reto o con el editor
+ * abierto. Si no pulsa, entra al cerrar el juego.
+ */
+let pedida = false;
+const actualiza = registerSW({ immediate: true, onNeedRefresh: () => { $("#nueva").hidden = false; } });
+$("#nuevaB").addEventListener("click", () => {
+  pedida = true;
+  $<HTMLButtonElement>("#nuevaB").disabled = true;
+  void actualiza(true);
+});
+// En la primera visita el plugin cambia de versión pero no recarga: de eso se encarga esto.
+navigator.serviceWorker?.addEventListener("controllerchange", () => { if (pedida) location.reload(); });

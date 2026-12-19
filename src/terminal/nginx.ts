@@ -4,7 +4,7 @@ import { ErrorFs, lee, lista, normaliza, resuelve, type Disco } from "./vfs";
 /** Analizador de la configuración de nginx. Da los mismos errores que `nginx -t` sobre los archivos del disco virtual. */
 
 export interface Escucha { puerto: number; ssl: boolean; porDefecto: boolean }
-export interface Ubicacion { modo: "" | "=" | "^~" | "~" | "~*"; patron: string; niega: boolean; prueba: string[] | null; fastcgi: string | null; devuelve: { codigo: number; texto: string } | null }
+export interface Ubicacion { modo: "" | "=" | "^~" | "~" | "~*"; patron: string; niega: boolean; prueba: string[] | null; fastcgi: string | null; devuelve: { codigo: number; texto: string } | null; /** client_max_body_size propio. */ limite?: string }
 export interface Sitio {
   archivo: string;
   nombres: string[];
@@ -14,6 +14,8 @@ export interface Sitio {
   ubicaciones: Ubicacion[];
   devuelve: Ubicacion["devuelve"];
   certificados: string[];
+  /** client_max_body_size del sitio o, si no lo dice, el de http. */
+  limite?: string;
 }
 
 export class ErrorNginx extends Error {}
@@ -88,9 +90,9 @@ const marco = (ctx: Contexto, de: Marco | null): Marco => ({ ctx, sitio: de?.sit
 const CONF = "/etc/nginx/nginx.conf";
 
 /** Lee la configuración del disco con los permisos de `usuario`. Lanza ErrorNginx con el texto exacto del fallo. */
-export function analizaConfiguracion(d: Disco, usuario: string): Sitio[] {
+export function analizaConfiguracion(d: Disco, usuario: string, leidos?: { ruta: string; texto: string }[]): Sitio[] {
   const sitios: Sitio[] = [];
-  let raizHttp: string | null = null, indicesHttp: string[] | null = null, hayEventos = false;
+  let raizHttp: string | null = null, indicesHttp: string[] | null = null, hayEventos = false, limiteHttp: string | undefined;
 
   const falla = (msg: string, archivo: string, linea: number): never => { throw new ErrorNginx(`${msg} in ${archivo}:${linea}`); };
 
@@ -101,6 +103,7 @@ export function analizaConfiguracion(d: Disco, usuario: string): Sitio[] {
       const motivo = e instanceof ErrorFs && e.codigo === "EACCES" ? "13: Permission denied" : "2: No such file or directory";
       throw new ErrorNginx(`open() "${archivo}" failed (${motivo})${desde ? ` in ${desde.archivo}:${desde.linea}` : ""}`);
     }
+    if (leidos && !leidos.some((l) => l.ruta === archivo)) leidos.push({ ruta: archivo, texto });
     const pila: Marco[] = [m];
     let args: Ficha[] = [];
     const ultimaLinea = texto.split("\n").length;
@@ -182,6 +185,7 @@ export function analizaConfiguracion(d: Disco, usuario: string): Sitio[] {
         const valor = a[0]?.toLowerCase();
         if (["sendfile", "tcp_nopush", "gzip", "log_not_found", "multi_accept", "ssl_prefer_server_ciphers"].includes(nombre) && valor !== "on" && valor !== "off") falla(`invalid value "${a[0]}" in "${nombre}" directive, it must be "on" or "off"`, archivo, linea);
         if (nombre === "client_max_body_size" && !/^\d+[kmg]?$/i.test(a[0]!)) falla(`"client_max_body_size" directive invalid value`, archivo, linea);
+        if (nombre === "client_max_body_size") { if (m.ctx === "http") limiteHttp = a[0]; else if (m.ctx === "location" && u) u.limite = a[0]; else if (s) s.limite = a[0]; }
       }
     }
     return null;
@@ -207,6 +211,8 @@ export function analizaConfiguracion(d: Disco, usuario: string): Sitio[] {
   }
 
   procesa(CONF, marco("main", null), 0);
+  // La directiva de http puede ir después de los sitios: se hereda al final.
+  for (const s of sitios) s.limite ??= limiteHttp;
   if (!hayEventos) throw new ErrorNginx('no "events" section in configuration');
   // Los certificados se abren al final, con la sintaxis ya comprobada.
   for (const s of sitios) for (const c of s.certificados) {

@@ -1,6 +1,8 @@
+import { leeDato, ponDato, quitaDato } from "../motor/almacen";
+import { tituloExplicacion } from "../motor/ensenanza";
 import { cierraAveria, estado } from "../motor/progreso";
 import { esc } from "../motor/util";
-import { AVERIAS, type Averia, type Revision } from "../terminal/averias";
+import { apuntaEvidencias, AVERIAS, hecha, pasosHechos, ponAlDia, type Averia, type Revision } from "../terminal/averias";
 import { guardaEditor } from "../terminal/comandos/texto";
 import { completa, sugerencias } from "../terminal/completar";
 import { nuevaSesion, pasaTiempo, type Maquina, type Sesion } from "../terminal/maquina";
@@ -8,7 +10,7 @@ import type { Efecto, Trozo } from "../terminal/proceso";
 import { ejecuta, prompt } from "../terminal/shell";
 import { solucionHTML } from "./chuleta";
 import { abreEditor, cierraEditor, conectaEditor, editorAbierto } from "./editor";
-import { abreManual, manualAbierto } from "./manual";
+import { abreExplicacion, abreManual, manualAbierto } from "./manual";
 import { $, mostrar, vista } from "./vistas";
 
 export type ModoAveria = "guiada" | "solo";
@@ -25,10 +27,14 @@ interface Partida {
   pantalla: Linea[];
   /** Pistas vistas en cada paso. */
   pistas: number[];
+  /** Diagnósticos que ya se han visto, paso a paso. */
+  vistas: boolean[];
   revision: Revision | null;
 }
 
-const CLAVE = "guardia.averia.v1";
+/** Cada avería guarda su propia partida. La primera versión solo tenía una para todas, en la clave sin id. */
+const CLAVE_UNICA = "guardia.averia.v1";
+const clave = (id: string): string => `${CLAVE_UNICA}.${id}`;
 const MAX_LINEAS = 400;
 const XP_GUIADA = 40, XP_SOLO = 80;
 /** En solitario, cada pista pedida resta un poco, con un mínimo. */
@@ -46,29 +52,50 @@ const tactil = (): boolean => matchMedia("(pointer:coarse)").matches;
 const enfoca = (): void => { if (!tactil()) entrada().focus({ preventScroll: true }); };
 
 /* ---------- abrir, guardar y reanudar ---------- */
-function leeGuardada(): Partida | null {
+function leeGuardada(id: string): Partida | null {
   try {
-    const g = JSON.parse(localStorage.getItem(CLAVE) ?? "null") as Partida | null, av = AVERIAS.find((x) => x.id === g?.id);
-    if (!g || !av || g.m?.raiz?.tipo !== "carpeta" || !Array.isArray(g.pantalla) || g.pistas?.length !== av.pasos.length) return null;
+    const g = JSON.parse(leeDato(clave(id)) ?? "null") as Partida | null, av = AVERIAS.find((x) => x.id === id);
+    if (!g || g.id !== id || !av || g.m?.raiz?.tipo !== "carpeta" || !Array.isArray(g.pantalla) || !Array.isArray(g.s?.historial) || g.pistas?.length !== av.pasos.length) return null;
+    g.m = ponAlDia(g.m);
+    if (g.vistas?.length !== av.pasos.length) g.vistas = repasa(av, g.s.historial);
     // Se comprueba que el estado guardado se puede usar antes de ofrecerlo.
     av.revisa(structuredClone(g.m));
     return g;
   } catch { return null; }
 }
-function guarda(): void { try { if (P) localStorage.setItem(CLAVE, JSON.stringify(P)); } catch { /* sin sitio: la avería solo vive en esta pestaña */ } }
+/** Diagnósticos de una partida de la primera versión, que no los guardaba: se repiten sus órdenes en un servidor nuevo. */
+function repasa(av: Averia, historial: readonly string[]): boolean[] {
+  const m = av.prepara(), s = nuevaSesion();
+  let vistas = av.pasos.map(() => false);
+  for (const l of historial) vistas = apuntaEvidencias(av, m, vistas, hecha(l, s, ejecuta(m, s, l)));
+  return vistas;
+}
+/** Pasa la partida de la primera versión a su sitio nuevo. */
+export function traeDeLaPrimeraVersion(): void {
+  const t = leeDato(CLAVE_UNICA);
+  if (t === null) return;
+  try {
+    const id = (JSON.parse(t) as { id?: unknown }).id;
+    if (typeof id === "string" && (leeDato(clave(id)) !== null || !ponDato(clave(id), t))) return;
+  } catch { /* no se puede leer: no hay nada que conservar */ }
+  quitaDato(CLAVE_UNICA);
+}
+function guarda(): void { if (P) ponDato(clave(P.id), JSON.stringify(P)); }
 
-export const averiaEnCurso = (): { id: string; modo: ModoAveria } | null => leeGuardada();
+export const averiaEnCurso = (id: string): { modo: ModoAveria } | null => leeGuardada(id);
+/** La que estaba en pantalla al recargar, si la había. */
+export const averiaAbierta = (): string | null => AVERIAS.find((x) => leeGuardada(x.id)?.abierta)?.id ?? null;
 
 export function abreTerminal(av: Averia, modo: ModoAveria): void {
   P = {
-    id: av.id, modo, abierta: true, m: av.prepara(), s: nuevaSesion(), pistas: av.pasos.map(() => 0), revision: null,
+    id: av.id, modo, abierta: true, m: av.prepara(), s: nuevaSesion(), pistas: av.pasos.map(() => 0), vistas: av.pasos.map(() => false), revision: null,
     pantalla: [{ tipo: "nota", texto: "Has entrado por SSH en srv01, el servidor de las webs de clientes. Tu usuario es admin y puedes usar sudo; aquí no te pedirá contraseña." }],
   };
   monta();
 }
-export function reanudaTerminal(soloSiAbierta = false): boolean {
-  const g = leeGuardada();
-  if (!g || (soloSiAbierta && !g.abierta)) return false;
+export function reanudaTerminal(id: string): boolean {
+  const g = leeGuardada(id);
+  if (!g) return false;
   P = { ...g, abierta: true };
   monta();
   return true;
@@ -121,6 +148,7 @@ function corre(linea: string): void {
   const p = P!, orden: Linea = { tipo: "orden", texto: linea, prompt: prompt(p.m, p.s) };
   const r = ejecuta(p.m, p.s, linea);
   escribe([orden, ...r.trozos.map(deTrozo)]);
+  p.vistas = apuntaEvidencias(a, p.m, p.vistas, hecha(linea, p.s, r));
   indice = p.s.historial.length;
   borrador = "";
   // Cualquier orden puede haber cambiado algo: la revisión anterior ya no vale.
@@ -137,7 +165,7 @@ function aplica(e: Efecto): void {
     case "visor": abreEditor({ titulo: e.titulo, texto: e.texto, guarda: null, cierra: volver }); break;
     case "editor":
       abreEditor({
-        titulo: e.ruta, texto: e.texto, cierra: volver,
+        titulo: e.ruta, texto: e.texto, linea: e.linea, cierra: volver,
         aviso: e.soloLectura ? "No tienes permiso para guardar este archivo. Puedes mirarlo; para cambiarlo, ábrelo con sudo." : e.nuevo ? "Archivo nuevo" : "",
         guarda: (t) => {
           pasaTiempo(p.m, 20);
@@ -190,7 +218,7 @@ function pulsa(k: string): void {
 }
 
 /* ---------- guía, pistas y revisión ---------- */
-const pasoActual = (): number => a.pasos.findIndex((x) => !x.hecho(P!.m, P!.s.historial));
+const pasoActual = (): number => pasosHechos(a, P!.m, P!.vistas).indexOf(false);
 const pistasVistas = (i: number): number => Math.max(P!.pistas[i]!, P!.modo === "guiada" ? 1 : 0);
 
 function revisionHTML(r: Revision): string {
@@ -200,15 +228,20 @@ function pintaGuia(): void {
   const p = P!, guia = $("#tGuia"), guiada = p.modo === "guiada", i = pasoActual(), paso = a.pasos[i], r = p.revision;
   const vistas = paso ? pistasVistas(i) : 0, quedan = paso ? paso.pistas.length - vistas : 0;
   const resumen = r ? (r.limpia ? "Avería resuelta" : r.resultado) : !paso ? "Todo listo para probarlo." : guiada ? `Paso ${i + 1}: ${paso.titulo}` : `Ticket de ${a.ticket.de}`;
+  const hechos = pasosHechos(a, p.m, p.vistas), resuelta = !!r?.limpia;
+  // Resuelta la avería, lo pendiente sobra: se quedan los pasos que sí se dieron, sin apuntar los que no.
+  const pasos = a.pasos.map((x, k) => ({ x, clase: hechos[k] ? "ya" : k === i ? "ahora" : "" })).filter((y) => !resuelta || y.clase === "ya");
+  const fichasExpl = resuelta ? [] : guiada && paso ? paso.comandos : a.requiere;
   guia.classList.toggle("plegada", plegada);
   guia.innerHTML = `<div class="tresumen"><p>${esc(resumen)}</p><button class="btn" data-q="plegar" aria-expanded="${!plegada}">${plegada ? "Ver guía" : "Ocultar"}</button></div>
     ${r ? revisionHTML(r) : ""}
     <div class="ticket"><div class="th"><span>Ticket</span>${esc(a.ticket.de)}</div><p>${esc(a.ticket.texto)}</p></div>
-    ${guiada ? `<ol class="pasos">${a.pasos.map((x, k) => `<li class="${!paso || k < i ? "ya" : k === i ? "ahora" : ""}">${esc(x.titulo)}</li>`).join("")}</ol>` : ""}
-    ${vistas ? `<div class="pistas">${paso!.pistas.slice(0, vistas).map((x) => `<p>${esc(x)}</p>`).join("")}</div>` : ""}
+    ${guiada && pasos.length ? `<ol class="pasos">${pasos.map(({ x, clase }) => `<li class="${clase}">${clase === "ya" ? '<span class="oculto">Hecho: </span>' : ""}${esc(x.titulo)}</li>`).join("")}</ol>` : ""}
+    ${fichasExpl.length ? `<div class="expls"><small>${guiada ? "Para este paso te ayudan" : "Comandos que puedes necesitar"}</small>${fichasExpl.map((k) => `<button class="chipm" data-e="${esc(k)}">${esc(tituloExplicacion(k))}</button>`).join("")}</div>` : ""}
+    ${vistas && !resuelta ? `<div class="pistas">${paso!.pistas.slice(0, vistas).map((x) => `<p>${esc(x)}</p>`).join("")}</div>` : ""}
     <div class="tbots">
-      ${quedan ? `<button class="btn" data-q="pista">${vistas ? "Otra pista" : "Dame una pista"}</button>` : ""}
-      ${vistas && !quedan ? `<p style="color:var(--mute)">No hay más pistas para este paso. Relee la última con la terminal delante.</p>` : ""}
+      ${quedan && !resuelta ? `<button class="btn" data-q="pista">${vistas ? "Otra pista" : "Dame una pista"}</button>` : ""}
+      ${vistas && !quedan && !resuelta ? `<p style="color:var(--mute)">No hay más pistas para este paso. Relee la última con la terminal delante.</p>` : ""}
       <button class="btn${r?.limpia ? "" : " primary"}" data-q="probar">${esc(a.prueba)}</button>
     </div>
     <button class="enl" data-q="reiniciar">Empezar de nuevo con el servidor como estaba</button>`;
@@ -257,13 +290,15 @@ function pintaCierre(): void {
     <label for="cPor">¿Por qué funcionó?</label>
     <textarea id="cPor" rows="4" placeholder="La causa era… y con esto…"></textarea>
     <p class="falta" id="cFalta" role="alert"></p>
-    <button class="btn primary" type="submit">Guardar en mi chuleta</button></form>`;
+    <button class="btn primary" type="submit">Guardar en mi chuleta</button>
+    <button class="btn" type="button" id="cSin" hidden>Ver la solución sin guardar la nota</button></form>`;
+  $("#cSin").addEventListener("click", () => cierra($<HTMLInputElement>("#cCmd").value.trim(), $<HTMLTextAreaElement>("#cPor").value.trim(), true));
   $("#tGuia").querySelectorAll<HTMLElement>("[data-c]").forEach((b) => b.addEventListener("click", () => { $<HTMLInputElement>("#cCmd").value = b.dataset.c!; }));
   $("#cForm").addEventListener("submit", (e) => { e.preventDefault(); cierra($<HTMLInputElement>("#cCmd").value.trim(), $<HTMLTextAreaElement>("#cPor").value.trim()); });
   $("#term .tcuerpo").scrollTop = 0;
   if (!tactil()) $("#cCmd").focus();
 }
-function cierra(comando: string, porque: string): void {
+function cierra(comando: string, porque: string, sinGuardar = false): void {
   const p = P!;
   if (!comando || porque.length < MIN_PORQUE) {
     $("#cFalta").textContent = comando ? "Cuenta un poco más el porqué: cuál era la causa y qué cambia el comando." : "Falta el comando. Puedes tocar uno de los que has usado.";
@@ -271,10 +306,17 @@ function cierra(comando: string, porque: string): void {
     return;
   }
   const repetida = !!estado.averias[p.id]?.[p.modo], pistas = p.pistas.reduce((x, y) => x + y, 0);
-  const xp = cierraAveria({ averia: p.id, modo: p.modo, comando, porque }, p.modo === "guiada" ? XP_GUIADA : Math.max(XP_MINIMA, XP_SOLO - pistas * XP_POR_PISTA));
+  const gana = cierraAveria({ averia: p.id, modo: p.modo, comando, porque }, p.modo === "guiada" ? XP_GUIADA : Math.max(XP_MINIMA, XP_SOLO - pistas * XP_POR_PISTA));
+  if (gana === null && !sinGuardar) {
+    // No se borra la partida: la nota todavía no está a salvo.
+    $("#cFalta").textContent = "No se ha podido guardar: el navegador no deja escribir o no queda espacio. Tu avería sigue abierta. Copia la nota, libera espacio y vuelve a intentarlo.";
+    $("#cSin").hidden = false;
+    return;
+  }
+  const xp = gana ?? 0;
   P = null;
-  localStorage.removeItem(CLAVE);
-  $("#tGuia").innerHTML = `<div class="cierre"><h2>Avería cerrada</h2><p>${repetida ? "Ya la habías resuelto así, por lo que esta vez no suma XP." : `Has ganado ${xp} XP.`} Tu nota está en la chuleta.</p>
+  if (gana !== null) quitaDato(clave(a.id));
+  $("#tGuia").innerHTML = `<div class="cierre"><h2>Avería cerrada</h2><p>${gana === null ? "La nota no se ha guardado: cópiala de aquí si la quieres conservar." : repetida ? "Ya la habías resuelto así, por lo que esta vez no suma XP." : `Has ganado ${xp} XP.`}${gana === null ? "" : " Tu nota está en la chuleta."}</p>
     <h3>Lo que has escrito</h3><p><code>${esc(comando)}</code></p><p>${esc(porque)}</p>
     <h3>Solución de referencia</h3>${solucionHTML(a)}
     <div class="dbtns"><button class="btn primary" id="cFin">Volver a las averías</button><button class="btn" id="cChu">Ver mi chuleta</button></div></div>`;
@@ -319,7 +361,7 @@ export function conectaTerminal(salir: () => void, verChuleta: () => void): void
   for (const s of ["#tSug", "#tTeclas"]) $(s).addEventListener("mousedown", (e) => e.preventDefault());
   $("#tSug").addEventListener("click", (e) => { const b = boton(e, "button"); if (b) { entrada().value = b.dataset.l!; pintaFichas(); } });
   $("#tTeclas").addEventListener("click", (e) => { const b = boton(e, "button"); if (b) pulsa(b.dataset.k!); });
-  $("#tGuia").addEventListener("click", (e) => { const b = boton(e, "[data-q]"); if (b && P) accion(b.dataset.q!, b); });
+  $("#tGuia").addEventListener("click", (e) => { const b = boton(e, "[data-q]"); if (b && P) accion(b.dataset.q!, b); const x = boton(e, "[data-e]"); if (x) abreExplicacion(x.dataset.e!); });
   $("#tClose").addEventListener("click", () => { if (cerrando && P) monta(); else cierraTerminal(); });
   // Tocar la pantalla de la terminal lleva al campo, salvo que se esté seleccionando texto.
   $("#tPant").addEventListener("click", () => { if (!getSelection()?.toString()) entrada().focus({ preventScroll: true }); });

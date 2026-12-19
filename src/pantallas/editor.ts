@@ -1,5 +1,5 @@
 import { esc } from "../motor/util";
-import { $ } from "./vistas";
+import { $, fondoInerte } from "./vistas";
 
 /** Editor sencillo con la pinta de nano. También enseña, en solo lectura, lo que se abre con less. */
 interface Abierto {
@@ -17,7 +17,7 @@ const mensaje = (t: string): void => { $("#edMsg").textContent = t; };
 const cambiado = (): boolean => !!A?.guarda && txt().value !== A.original;
 export const editorAbierto = (): boolean => A !== null;
 
-export function abreEditor(o: { titulo: string; texto: string; aviso?: string; guarda: Abierto["guarda"]; cierra: () => void }): void {
+export function abreEditor(o: { titulo: string; texto: string; aviso?: string; linea?: number; guarda: Abierto["guarda"]; cierra: () => void }): void {
   A = { titulo: o.titulo, original: o.texto, guarda: o.guarda, cierra: o.cierra };
   preguntando = false;
   const t = txt();
@@ -26,12 +26,15 @@ export function abreEditor(o: { titulo: string; texto: string; aviso?: string; g
   $("#ed").classList.toggle("edvisor", !o.guarda);
   $("#edTeclas").hidden = !o.guarda;
   $("#ed").hidden = false;
+  fondoInerte($("#ed"), true);
   $("#edT").textContent = o.guarda ? `GNU nano 7.2 · ${o.titulo}` : o.titulo;
   mensaje(o.aviso ?? "");
   pintaPie();
-  t.setSelectionRange(0, 0);
+  const linea = Math.min(o.linea ?? 1, o.texto.split("\n").length), inicio = o.texto.split("\n").slice(0, linea - 1).join("\n").length + (linea > 1 ? 1 : 0);
+  t.setSelectionRange(inicio, inicio);
   t.focus({ preventScroll: true });
-  t.scrollTop = t.scrollLeft = 0;
+  t.scrollLeft = 0;
+  t.scrollTop = (linea - 1) * (t.scrollHeight / t.value.split("\n").length) - t.clientHeight / 3;
   numeros();
 }
 
@@ -68,7 +71,9 @@ function guarda(): boolean {
   numeros();
   return true;
 }
-function pideSalir(): void {
+/** Cierra el editor; si hay cambios sin guardar, pregunta antes. */
+export function pideSalir(): void {
+  if (!A || preguntando) return;
   if (!cambiado()) { sal(); return; }
   preguntando = true;
   pintaPie();
@@ -79,7 +84,12 @@ function sal(): void {
   cierraEditor();
   c?.();
 }
-export function cierraEditor(): void { A = null; preguntando = false; $("#ed").hidden = true; }
+export function cierraEditor(): void {
+  A = null;
+  preguntando = false;
+  $("#ed").hidden = true;
+  fondoInerte($("#ed"), false);
+}
 
 /** Escribe en el cursor sin perder la posibilidad de deshacer. */
 function inserta(s: string): void {

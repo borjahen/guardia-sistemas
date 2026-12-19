@@ -4,8 +4,8 @@ import { fechaDate, fechaJournal, fechaNginx, fechaSystemd, haceCuanto, horaRelo
 import { analizaConfiguracion, ErrorNginx } from "../nginx";
 import { revisaPhp } from "../php";
 import { NoSimulado, opciones, type Comando, type Proceso } from "../proceso";
-import { activo, arranca, ordenPrevia, para, puertosAbiertos, recarga, unidadDe } from "../servicios";
-import { ErrorFs, existe, lee } from "../vfs";
+import { activo, arranca, completo, ordenPrevia, para, programa, puertosAbiertos, recarga, unidadDe } from "../servicios";
+import { ErrorFs, lee } from "../vfs";
 import { COMANDOS } from "./index";
 import { ruta } from "./archivos";
 
@@ -14,31 +14,34 @@ const esRoot = (p: Proceso): boolean => p.usuario === "root";
 const puedeLeerJournal = (p: Proceso): boolean => esRoot(p) || p.m.cuentas[p.usuario]!.grupos.some((g) => g === "adm" || g === "systemd-journal");
 export const lineaJournal = (m: Maquina, a: Apunte): string => `${fechaJournal(a.t)} ${m.nombre} ${a.programa}[${a.pid}]: ${a.texto}`;
 
-function estado(p: Proceso, u: string): number {
+function estado(p: Proceso, u: string, lineas: number): number {
   const s = p.m.servicios[u]!, m = p.m, vivo = s.estado === "active";
   const marca = vivo ? "●" : s.estado === "failed" ? "×" : "○";
-  const l = [`${marca} ${u}.service - ${s.descripcion}`, `     Loaded: loaded (/usr/lib/systemd/system/${u}.service; ${s.habilitado ? "enabled" : "disabled"}; preset: enabled)`];
+  const socket = u.endsWith(".socket");
+  const l = [`${marca} ${completo(u)} - ${s.descripcion}`, `     Loaded: loaded (/usr/lib/systemd/system/${completo(u)}; ${s.habilitado ? "enabled" : "disabled"}; preset: enabled)`];
   const hace = `since ${fechaSystemd(s.desde)}; ${haceCuanto(m.ahora - s.desde)}`;
   l.push(`     Active: ${vivo ? "active (running)" : s.estado === "failed" ? "failed (Result: exit-code)" : "inactive (dead)"} ${hace}`);
-  if (s.porSocket) l.push(`TriggeredBy: ● ${s.porSocket}`);
+  if (socket) l.push(`   Triggers: ● ${completo(u.replace(".socket", ""))}`, "     Listen: 0.0.0.0:22 (Stream)", "             [::]:22 (Stream)");
+  if (s.porSocket) l.push(`TriggeredBy: ${activo(m, s.porSocket) ? "●" : "○"} ${s.porSocket}`);
   s.documentacion.forEach((d, i) => l.push(`${i ? "             " : "       Docs: "}${d}`));
   if (s.estado === "failed") l.push(`    Process: ${s.pidFallo} ExecStartPre=${ordenPrevia(u)} (code=exited, status=1/FAILURE)`, "        CPU: 12ms");
-  if (vivo) {
-    const orden = s.procesos[0]?.orden ?? u;
-    l.push(`   Main PID: ${s.pid} (${orden.replace(/^.*\//, "").split(/[ :]/)[0]})`, `      Tasks: ${s.procesos.length} (limit: 4558)`, `     Memory: ${s.memoria} (peak: ${s.memoria})`, "        CPU: 1.204s", `     CGroup: /system.slice/${u}.service`);
+  if (vivo && !socket) {
+    l.push(`   Main PID: ${s.pid} (${programa(s.procesos[0]?.orden ?? u)})`, `      Tasks: ${s.procesos.length} (limit: 4558)`, `     Memory: ${s.memoria} (peak: ${s.memoria})`, "        CPU: 1.204s", `     CGroup: /system.slice/${completo(u)}`);
     s.procesos.forEach((x, i) => l.push(`             ${i === s.procesos.length - 1 ? "└" : "├"}─${x.pid} ${JSON.stringify(x.orden).replace(/^"|"$/g, /:/.test(x.orden) ? '"' : "")}`));
   }
   p.sal(l.join("\n"));
   if (puedeLeerJournal(p)) {
-    const j = m.journal.filter((a) => a.unidad === u).slice(-10);
+    const j = m.journal.filter((a) => a.unidad === u).slice(lineas ? -lineas : Infinity);
     if (j.length) p.sal(`\n${j.map((a) => lineaJournal(m, a)).join("\n")}`);
   } else p.sal("\nWarning: some journal files were not opened due to insufficient permissions.");
   return vivo ? 0 : 3;
 }
 
+/** systemd añade .service si no se dice el tipo de unidad. */
+const conSufijo = (x: string): string => (/\.(service|socket|timer|target|mount|path|slice)$/.test(x) ? x : `${x}.service`);
 const CAMBIAN = new Set(["start", "stop", "restart", "reload", "enable", "disable", "try-restart", "reload-or-restart", "reset-failed", "daemon-reload"]);
 const systemctl: Comando = (p) => {
-  const { o, resto } = opciones("systemctl", p.args, "lnqa", { "--no-pager": "n", "--full": "l", "--quiet": "q", "--now": "N", "--failed": "F", "--type": "T:", "--all": "a", "--state": "S" });
+  const { o, resto } = opciones("systemctl", p.args, "ln:qa", { "--no-pager": "P", "--lines": "n", "--full": "l", "--quiet": "q", "--now": "N", "--failed": "F", "--type": "T:", "--all": "a", "--state": "S" });
   if (o.has("F")) return enumera(p, (s) => s.estado === "failed");
   if (o.has("S")) throw new NoSimulado("Este simulador no incluye --state de systemctl: usa systemctl --failed.");
   const [accion = "list-units", ...us] = resto, m = p.m;
@@ -47,14 +50,15 @@ const systemctl: Comando = (p) => {
     if (accion === "cat" || accion === "show") throw new NoSimulado(`«systemctl ${accion}» existe en Linux, pero este simulador no lo incluye. Prueba con systemctl status.`);
     if (!us.length) { if (accion === "status") throw new NoSimulado("systemctl status sin nombre enseña todo el sistema; aquí, dile qué servicio: systemctl status nginx."); p.err("Too few arguments."); return 1; }
     let codigo = 0;
+    const lineas = Number(o.get("n") ?? 10), sal = (t: string): void => { if (!o.has("q")) p.sal(t); };
     us.forEach((x, i) => {
       const u = unidadDe(m, x);
       if (accion === "status") {
         if (i) p.sal("");
-        if (!u) { p.err(`Unit ${x.replace(/\.service$/, "")}.service could not be found.`); codigo = 4; } else codigo = estado(p, u) || codigo;
+        if (!u) { p.err(`Unit ${conSufijo(x)} could not be found.`); codigo = 4; } else codigo = estado(p, u, lineas) || codigo;
       } else if (accion === "is-enabled") {
-        if (!u) { p.err(`Failed to get unit file state for ${x}.service: No such file or directory`); codigo = 1; } else { p.sal(m.servicios[u]!.habilitado ? "enabled" : "disabled"); if (!m.servicios[u]!.habilitado) codigo = 1; }
-      } else { const e = u ? m.servicios[u]!.estado : "inactive"; p.sal(e); if (accion === "is-failed" ? e !== "failed" : e !== "active") codigo = accion === "is-failed" ? 1 : 3; }
+        if (!u) { p.err(`Failed to get unit file state for ${x}.service: No such file or directory`); codigo = 1; } else { sal(m.servicios[u]!.habilitado ? "enabled" : "disabled"); if (!m.servicios[u]!.habilitado) codigo = 1; }
+      } else { const e = u ? m.servicios[u]!.estado : "inactive"; sal(e); if (accion === "is-failed" ? e !== "failed" : e !== "active") codigo = accion === "is-failed" ? 1 : 3; }
     });
     return codigo;
   }
@@ -68,7 +72,7 @@ const systemctl: Comando = (p) => {
   if (!esRoot(p)) return sinPermiso(p, accion, us[0]!);
   let codigo = 0;
   for (const x of us) {
-    const u = unidadDe(m, x), n = `${(u ?? x).replace(/\.service$/, "")}.service`;
+    const u = unidadDe(m, x), n = u ? completo(u) : conSufijo(x);
     if (!u) { p.err(accion === "enable" || accion === "disable" ? `Failed to ${accion} unit: Unit file ${n} does not exist.` : `Failed to ${accion} ${n}: Unit ${n} not found.`); codigo = 5; continue; }
     const s = m.servicios[u]!;
     const fallo = (que = "Job"): void => { p.err(`${que} for ${n} failed because the control process exited with error code.\nSee "systemctl status ${n}" and "journalctl -xeu ${n}" for details.`); codigo = 1; };
@@ -79,7 +83,10 @@ const systemctl: Comando = (p) => {
       s.habilitado = accion === "enable";
       if (o.has("N")) { if (accion === "enable") { if (!arranca(m, u)) fallo(); } else para(m, u); }
     } else if (accion === "reset-failed") { if (s.estado === "failed") s.estado = "inactive"; }
-    else if (accion === "stop") para(m, u);
+    else if (accion === "stop") {
+      para(m, u);
+      if (s.porSocket && activo(m, s.porSocket)) p.err(`Stopping '${n}', but its triggering units are still active:\n${s.porSocket}`);
+    }
     else if (accion === "start") { if (!arranca(m, u)) fallo(); }
     else if (accion === "reload") {
       if (u === "mysql" || u === "cron") { p.err(`Failed to reload ${n}: Job type reload is not applicable for unit ${n}.`); codigo = 1; } else if (s.estado !== "active") { p.err(`${n} is not active, cannot reload.`); codigo = 1; } else if (!recarga(m, u)) fallo();
@@ -89,7 +96,7 @@ const systemctl: Comando = (p) => {
   return codigo;
 };
 function sinPermiso(p: Proceso, accion: string, x: string): number {
-  const n = x && `${x.replace(/\.service$/, "")}.service`;
+  const n = x && conSufijo(x);
   p.err(`Failed to ${accion}${n ? ` ${n}` : ""}: Interactive authentication required.${n ? `\nSee system logs and 'systemctl status ${n}' for details.` : ""}`);
   return 1;
 }
@@ -97,7 +104,7 @@ function enumera(p: Proceso, cual: (s: Maquina["servicios"][string]) => boolean)
   const filas = Object.entries(p.m.servicios).filter(([, s]) => cual(s)).sort(([a], [b]) => a.localeCompare(b));
   const w = Math.max(4, ...filas.map(([u]) => u.length + 8)), cab = (t: string): string => t.padEnd(w);
   p.sal(`  ${cab("UNIT")} LOAD   ACTIVE   SUB     DESCRIPTION`);
-  for (const [u, s] of filas) p.sal(`${s.estado === "failed" ? "●" : " "} ${cab(`${u}.service`)} loaded ${s.estado.padEnd(8)} ${{ active: "running", inactive: "dead   ", failed: "failed " }[s.estado]} ${s.descripcion}`);
+  for (const [u, s] of filas) p.sal(`${s.estado === "failed" ? "●" : " "} ${cab(completo(u))} loaded ${s.estado.padEnd(8)} ${{ active: "running", inactive: "dead   ", failed: "failed " }[s.estado]} ${s.descripcion}`);
   p.sal(`\n${filas.length ? "Legend: LOAD   → Reflects whether the unit definition was properly loaded.\n        ACTIVE → The high-level unit activation state, i.e. generalization of SUB.\n        SUB    → The low-level unit activation state, values depend on unit type.\n\n" : ""}${filas.length} loaded units listed.`);
   return 0;
 }
@@ -152,16 +159,17 @@ const journalctl: Comando = (p) => {
 /* ---------- nginx y php ---------- */
 const nginx: Comando = (p) => {
   const { o, resto } = opciones("nginx", p.args, "tTvVqhs:c:g:");
-  if (o.has("v") || o.has("V")) { p.err("nginx version: nginx/1.24.0 (Ubuntu)"); return 0; }
+  if (o.has("V")) throw new NoSimulado("nginx -V enseña también con qué opciones se compiló, y este simulador no lo incluye. Para la versión, usa nginx -v.");
+  if (o.has("v")) { p.err("nginx version: nginx/1.24.0 (Ubuntu)"); return 0; }
   if (o.has("c") || o.has("g") || o.has("h") || resto.length) throw new NoSimulado("Este simulador solo incluye nginx -t, -T, -v y -s reload.");
   if (!p.args.length) throw new NoSimulado("Arrancar nginx a mano es posible en Linux, pero en Ubuntu se hace con systemctl, para que systemd sepa que está en marcha. El simulador solo incluye esa forma.");
   const emerg = (texto: string, grado = "emerg"): void => { const pid = nuevoPid(p.m); p.err(`${fechaNginx(p.m.ahora)} [${grado}] ${pid}#${pid}: ${texto}`); };
   if (!esRoot(p)) {
-    p.err('nginx: [alert] could not open error log file: open() "/var/log/nginx/error.log" failed (13: Permission denied)');
     emerg('the "user" directive makes sense only if the master process runs with super-user privileges, ignored in /etc/nginx/nginx.conf:1', "warn");
   }
   let mal: string | null = null;
-  try { analizaConfiguracion(p.m, p.usuario); } catch (e) { if (!(e instanceof ErrorNginx)) throw e; mal = e.message; }
+  const leidos: { ruta: string; texto: string }[] = [];
+  try { analizaConfiguracion(p.m, p.usuario, leidos); } catch (e) { if (!(e instanceof ErrorNginx)) throw e; mal = e.message; }
   if (o.has("s")) {
     const orden = o.get("s")!;
     if (!["reload", "stop", "quit", "reopen"].includes(orden)) { p.err(`nginx: invalid option: "-s ${orden}"`); return 1; }
@@ -174,7 +182,7 @@ const nginx: Comando = (p) => {
   if (mal) { emerg(mal); p.err("nginx: configuration file /etc/nginx/nginx.conf test failed"); return 1; }
   if (!esRoot(p)) { p.err("nginx: the configuration file /etc/nginx/nginx.conf syntax is ok"); emerg('open() "/run/nginx.pid" failed (13: Permission denied)'); p.err("nginx: configuration file /etc/nginx/nginx.conf test failed"); return 1; }
   if (!o.has("q")) p.err("nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful");
-  if (o.has("T")) for (const f of ["/etc/nginx/nginx.conf", ...new Set(p.m.nginxCargado.map((s) => s.archivo))]) if (existe(p.m, "root", f)) p.sal(`# configuration file ${f}:\n${lee(p.m, "root", f)}`);
+  if (o.has("T")) for (const f of leidos) p.sal(`# configuration file ${f.ruta}:\n${f.texto}`);
   return 0;
 };
 
@@ -220,16 +228,19 @@ const ps: Comando = (p) => {
 const pgrep: Comando = (p) => {
   const { o, resto } = opciones("pgrep", p.args, "alf");
   if (!resto.length) { p.err("pgrep: no matching criteria specified\nTry `pgrep --help' for more information."); return 2; }
-  const hay = procesos(p.m).filter((x) => x.orden.includes(resto[0]!));
-  for (const x of hay) p.sal(o.has("a") || o.has("l") ? `${x.pid} ${x.orden}` : String(x.pid));
+  // Sin -f solo mira el nombre del programa, no sus argumentos.
+  const hay = procesos(p.m).filter((x) => (o.has("f") ? x.orden : programa(x.orden)).includes(resto[0]!));
+  for (const x of hay) p.sal(o.has("a") ? `${x.pid} ${x.orden}` : o.has("l") ? `${x.pid} ${programa(x.orden)}` : String(x.pid));
   return hay.length ? 0 : 1;
 };
 const ss: Comando = (p) => {
   const { o } = opciones("ss", p.args, "tulpnaH4");
   if (!o.has("l")) throw new NoSimulado("De ss, este simulador incluye los puertos en escucha: ss -tlpn o ss -tulpn.");
   const udp = o.has("u"), conTipo = udp && o.has("t");
+  // En este servidor nadie escucha por UDP: pedir solo UDP da la cabecera y nada más.
+  const abiertos = udp && !o.has("t") ? [] : puertosAbiertos(p.m);
   p.sal(`${conTipo ? "Netid " : ""}State   Recv-Q  Send-Q   Local Address:Port    Peer Address:Port  Process`);
-  for (const x of puertosAbiertos(p.m).sort((a, b) => a.puerto - b.puerto)) p.sal(`${conTipo ? "tcp   " : ""}LISTEN  0       511     ${`${x.direccion}:${x.puerto}`.padStart(19)}          0.0.0.0:*    ${o.has("p") && esRoot(p) ? `  users:(("${x.nombre}",pid=${x.pid},fd=6))` : ""}`);
+  for (const x of abiertos.sort((a, b) => a.puerto - b.puerto)) p.sal(`${conTipo ? "tcp   " : ""}LISTEN  0       511     ${`${x.direccion}:${x.puerto}`.padStart(19)}          0.0.0.0:*    ${o.has("p") && esRoot(p) ? `  users:(("${x.nombre}",pid=${x.pid},fd=6))` : ""}`);
   return 0;
 };
 const df: Comando = (p) => {

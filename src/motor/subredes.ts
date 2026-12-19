@@ -16,6 +16,8 @@ export interface RetoSubred {
   grande: string;
   correcta: string;
   falsas: string[];
+  /** Vuelve a salir porque se falló otra parecida: no cuenta como nueva ni se repite más. */
+  repetida?: boolean;
 }
 
 export const aNumero = (a: readonly number[]): number => a.reduce((n, o) => n * 256 + o, 0);
@@ -69,7 +71,7 @@ export function generaSubred(pedida?: ClaseSubred): RetoSubred {
       break;
     case "mascara":
       enunciado = `¿Qué máscara tiene un prefijo /${p}?`; corto = "¿Qué máscara corresponde a este prefijo?"; grande = `/${p}`;
-      correcta = mascaraTexto(p); falsas = [p - 1, p + 1, p + 2, p - 8].filter((v) => v >= 8 && v <= 30).map(mascaraTexto);
+      correcta = mascaraTexto(p); falsas = [p - 1, p + 1, p + 2, p - 8, p - 2, p - 4].filter((v) => v >= 8 && v <= 30).map(mascaraTexto);
       break;
     case "misma": {
       const misma = Math.random() < 0.5;

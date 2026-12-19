@@ -15,6 +15,8 @@ const OPERADORES = ["2>&1", "&>>", "2>>", "&&", "||", ">>", "2>", "&>", ">|", "<
 
 class ErrorSintaxis extends Error {}
 
+const sinHistorial = (): never => { throw new NoSimulado("Repetir órdenes con ! (como en «sudo !!») existe en bash, pero este simulador no lo incluye. Pulsa la flecha arriba para recuperar la orden anterior y corrígela."); };
+
 function trocea(linea: string): Ficha[] {
   const sale: Ficha[] = [];
   let palabra: Pieza[] | null = null, i = 0;
@@ -26,6 +28,7 @@ function trocea(linea: string): Ficha[] {
   const cierra = (): void => { if (palabra) sale.push({ palabra }); palabra = null; };
   while (i < linea.length) {
     const c = linea[i]!;
+    if (c === "!" && /^![^\s=("]/.test(linea.slice(i))) sinHistorial();
     if (/\s/.test(c)) { cierra(); i++; continue; }
     if (c === "#" && !palabra) break;
     if (c === "'") {
@@ -41,6 +44,7 @@ function trocea(linea: string): Ficha[] {
       while (i < linea.length && linea[i] !== '"') {
         if (linea[i] === "\\" && /["\\$`]/.test(linea[i + 1] ?? "")) { if (t) pon(t, true, false); pon(linea[i + 1]!, true, true); t = ""; i += 2; continue; }
         if (linea[i] === "`" || (linea[i] === "$" && linea[i + 1] === "(")) throw new NoSimulado("La sustitución de comandos, $(…) o `…`, existe en Linux, pero este simulador no la incluye. Ejecuta primero un comando y después el otro.");
+        if (linea[i] === "!" && /^![^\s=("]/.test(linea.slice(i))) sinHistorial();
         t += linea[i++];
       }
       if (i >= linea.length) throw new ErrorSintaxis("bash: EOF inesperado mientras se buscaba un «\"» coincidente");
@@ -88,7 +92,7 @@ function expande(m: Maquina, s: Sesion, palabra: Pieza[]): string[] {
       if (i === 0 && !p.citada) t = t.replace(/^~(?=\/|$)/, env.HOME!).replace(/^~([a-z][\w-]*)(?=\/|$)/, (x, u: string) => m.cuentas[u]?.casa ?? x);
       return { ...p, texto: t };
     });
-    if (!piezas.some((p) => !p.citada && /[*?[]/.test(p.texto))) return [literal(piezas)];
+    if (!piezas.some((p) => !p.citada && /[*?]|\[[^\]]+\]/.test(p.texto))) return [literal(piezas)];
     const sale = comodines(m, s, piezas);
     return sale.length ? sale : [literal(piezas)];
   });
@@ -101,7 +105,7 @@ function comodines(m: Maquina, s: Sesion, ps: Pieza[]): string[] {
   let hay = [absoluta ? "/" : ""];
   for (const parte of partes) {
     if (!parte) continue;
-    const suelta = parte.replace(/\\(.)/g, "$1"), magia = /(^|[^\\])[*?[]/.test(parte);
+    const suelta = parte.replace(/\\(.)/g, "$1"), magia = /(^|[^\\])([*?]|\[[^\]]+\])/.test(parte);
     const junta = (b: string, n: string): string => (b === "" || b.endsWith("/") ? b + n : `${b}/${n}`);
     if (!magia) { hay = hay.map((b) => junta(b, suelta)); continue; }
     const re = new RegExp(`^${parte.replace(/\\(.)|([.+^${}()|])|(\*)|(\?)/g, (_, esc: string, raro: string, todo: string) => (esc ? `\\${esc}` : raro ? `\\${raro}` : todo ? ".*" : "."))}$`);
@@ -114,15 +118,16 @@ function comodines(m: Maquina, s: Sesion, ps: Pieza[]): string[] {
 }
 
 /* ---------- ejecutar ---------- */
-interface Redireccion { canal: "1" | "2" | "ambos"; destino: string; anade: boolean }
-interface Orden { args: string[]; entrada: string | null; redirecciones: Redireccion[]; erroresASalida: boolean }
+/** «2>&1» no lleva archivo: manda los errores a donde vaya la salida normal en ese momento. */
+interface Redireccion { canal: "1" | "2" | "ambos" | "2>&1"; destino: string; anade: boolean }
+interface Orden { args: string[]; entrada: string | null; redirecciones: Redireccion[] }
 
 const NO_PALABRAS = new Set(["for", "while", "until", "if", "case", "function", "select", "then", "do", "done", "fi"]);
 const YA_USADO = (op: string): string => `bash: error sintáctico cerca del elemento inesperado «${op}»`;
 
 function prepara(m: Maquina, s: Sesion, fichas: Ficha[]): Orden[] {
   const ordenes: Orden[] = [];
-  let o: Orden = { args: [], entrada: null, redirecciones: [], erroresASalida: false };
+  let o: Orden = { args: [], entrada: null, redirecciones: [] };
   for (let i = 0; i < fichas.length; i++) {
     const f = fichas[i]!;
     if ("palabra" in f) {
@@ -133,10 +138,10 @@ function prepara(m: Maquina, s: Sesion, fichas: Ficha[]): Orden[] {
     if (f.op === "|") {
       if (!o.args.length || i === fichas.length - 1) throw new ErrorSintaxis(YA_USADO("|"));
       ordenes.push(o);
-      o = { args: [], entrada: null, redirecciones: [], erroresASalida: false };
+      o = { args: [], entrada: null, redirecciones: [] };
       continue;
     }
-    if (f.op === "2>&1") { o.erroresASalida = true; continue; }
+    if (f.op === "2>&1") { o.redirecciones.push({ canal: "2>&1", destino: "", anade: false }); continue; }
     if (f.op === "<<" || f.op === ">&") throw new NoSimulado(`«${f.op}» existe en bash, pero este simulador no lo incluye.`);
     const sig = fichas[++i];
     if (!sig || "op" in sig) throw new ErrorSintaxis(YA_USADO(sig && "op" in sig ? sig.op : "newline"));
@@ -176,10 +181,18 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
   let entrada: string | null = null, codigo = 0;
   ordenes.forEach((o, i) => {
     const ultimo = i === ordenes.length - 1;
-    const a1 = [...o.redirecciones].reverse().find((r) => r.canal !== "2"), a2 = [...o.redirecciones].reverse().find((r) => r.canal !== "1");
+    // En una tubería cada orden va en su propia subshell: un cd no cambia de carpeta la sesión.
+    const propia = ordenes.length > 1 ? { ...s, pila: [...s.pila] } : s;
+    // Se aplican de izquierda a derecha, cada una sobre cómo haya dejado los canales la anterior.
+    let a1: Redireccion | "salida" | "error" = "salida", a2: Redireccion | "salida" | "error" = "error";
+    for (const r of o.redirecciones) {
+      if (r.canal === "2>&1") a2 = a1;
+      if (r.canal === "1" || r.canal === "ambos") a1 = r;
+      if (r.canal === "2" || r.canal === "ambos") a2 = r;
+    }
     // Los archivos de destino se abren (y se vacían) antes de lanzar el comando, con los permisos de la shell.
     for (const r of o.redirecciones) {
-      if (r.destino === "/dev/null") continue;
+      if (r.canal === "2>&1" || r.destino === "/dev/null") continue;
       try { escribe(m, s.usuario, normaliza(r.destino, s.cwd), "", m.ahora, { anade: r.anade }); } catch (e) {
         if (!(e instanceof ErrorFs)) throw e;
         sale.push({ canal: 2, texto: `bash: ${r.destino}: ${e.message}\n` });
@@ -200,12 +213,17 @@ function ejecutaTuberia(m: Maquina, s: Sesion, ordenes: Orden[], sale: Trozo[], 
     if (!o.args.length) return;
     const aArchivo = (r: Redireccion, t: string): void => { if (r.destino !== "/dev/null") escribe(m, s.usuario, normaliza(r.destino, s.cwd), t, m.ahora, { anade: true }); };
     let tubo = "";
-    const uno = (t: string): void => { if (a1) aArchivo(a1, t); else if (ultimo) sale.push({ canal: 1, texto: t }); else tubo += t; };
-    const dos = (t: string): void => { if (o.erroresASalida) uno(t); else if (a2) aArchivo(a2, t); else sale.push({ canal: 2, texto: t }); };
+    const manda = (a: Redireccion | "salida" | "error", t: string): void => {
+      if (typeof a === "object") aArchivo(a, t);
+      else if (a === "error") sale.push({ canal: 2, texto: t });
+      else if (ultimo) sale.push({ canal: 1, texto: t });
+      else tubo += t;
+    };
+    const uno = (t: string): void => manda(a1, t), dos = (t: string): void => manda(a2, t);
     const [nombre, ...args] = o.args as [string, ...string[]];
     if (NO_PALABRAS.has(nombre)) throw new NoSimulado(`«${nombre}» forma parte del lenguaje de bash, pero este simulador no incluye bucles ni condiciones.`);
     codigo = lanza({
-      m, s, usuario: s.usuario, entrada: i === 0 && o.entrada === null ? null : entrada, pantalla: ultimo && !a1, conSudo: false,
+      m, s: propia, usuario: s.usuario, entrada: i === 0 && o.entrada === null ? null : entrada, pantalla: ultimo && a1 === "salida", conSudo: false,
       escribe: uno, sal: (t) => uno(`${t}\n`), err: (t) => dos(`${t}\n`), efecto: pon,
     }, nombre, args);
     entrada = tubo;

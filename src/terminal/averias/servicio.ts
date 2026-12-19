@@ -1,11 +1,12 @@
 import type { Maquina } from "../maquina";
 import { analizaConfiguracion } from "../nginx";
 import { activo, arranca, para } from "../servicios";
-import { abiertosATodos, pide, visita } from "../web";
+import { pide, visita } from "../web";
+import { acepta, limiteDeSubida } from "./aceptacion";
 import { archivoEn, INICIO, servidorSano, sitioNginx, WEBS } from "./servidor";
-import { usa, type Averia } from "./tipos";
+import type { Averia } from "./tipos";
 
-const WEB = WEBS.luz.dominio, RAIZ = `/var/www/${WEB}`, CONF = `/etc/nginx/sites-available/${WEB}`;
+const WEB = WEBS.luz.dominio, CONF = `/etc/nginx/sites-available/${WEB}`;
 const configuracionValida = (m: Maquina): boolean => { try { analizaConfiguracion(m, "root"); return true; } catch { return false; } };
 
 function prepara(): Maquina {
@@ -32,22 +33,20 @@ export const servicio: Averia = {
   prepara,
   prueba: "Visitar la web",
   revisa: (m) => {
-    const mal = (resultado: string, aviso: string): ReturnType<Averia["revisa"]> => ({ bien: false, limpia: false, resultado, avisos: [aviso] });
-    if (!activo(m, "nginx")) return mal("El navegador no puede conectar: nadie responde en el servidor.", "nginx sigue parado. Corregir el archivo no lo arranca solo.");
-    const v = visita(m, WEB), avisos: string[] = [];
-    if (v.titulo !== WEBS.luz.titulo) return mal(v.titulo ? `En ${WEB} aparece la web de otro cliente: «${v.titulo}».` : `La web responde con un ${v.codigo ?? "error de conexión"}.`, "nginx ha arrancado, pero ya no atiende bien a esta web. Quitar su archivo de sites-enabled salva a las demás, pero deja al cliente sin la suya.");
-    const otra = [WEBS.sol, WEBS.marea].find((w) => visita(m, w.dominio).titulo !== w.titulo);
-    if (otra) avisos.push(`Ahora falla ${otra.dominio}, que está en el mismo servidor. Revisa qué más ha cambiado.`);
-    if (!m.servicios.nginx!.habilitado) avisos.push("nginx funciona, pero no arrancará solo si se reinicia el servidor: está en «disabled».");
-    if (abiertosATodos(m, RAIZ).length) avisos.push("Has dejado archivos de la web que cualquiera puede modificar. Los permisos no eran el problema: devuélvelos a 644 y 755.");
+    // La visita del cliente sí queda en el registro de la partida.
+    visita(m, WEB);
+    const { fallo, avisos } = acepta(m, WEBS.luz);
+    if (fallo) return { bien: false, limpia: false, resultado: fallo.resultado, avisos: [fallo.aviso] };
     const limpia = !avisos.length;
-    if (limpia && !/client_max_body_size\s+64M\s*;/i.test(archivoEn(m, CONF).texto)) avisos.push("La web ha vuelto, aunque sin el límite de 64 MB que pidió el cliente. Queda pendiente.");
-    return { bien: true, limpia, resultado: otra ? "La web abre." : "La web abre, y las demás del servidor también.", avisos };
+    if (limpia && limiteDeSubida(m, WEBS.luz) !== 0 && limiteDeSubida(m, WEBS.luz) < 64 * 1024 ** 2) avisos.push("La web ha vuelto, aunque sin el límite de 64 MB que pidió el cliente. Queda pendiente.");
+    return { bien: true, limpia, resultado: limpia ? "La web abre, y las demás del servidor también." : "La web abre.", avisos };
   },
   pasos: [
     {
       titulo: "Mira si el servidor web está vivo",
-      hecho: (_, h) => usa(h, /systemctl\s+(status|is-active|--failed|list-units)|service\s+nginx\s+status|\bps\b|\bss\b/),
+      comandos: ["systemctl"],
+      // Vale cualquier forma de ver que nginx no está: su estado, o una lista de procesos o puertos en la que falta.
+      evidencia: ({ linea, texto }) => (/nginx/.test(linea + texto) && /\b(failed|inactive)\b/.test(texto)) || (/\b(ps (aux|-ef|ax)|ss -\w*l\w*)\b/.test(linea) && /PID|State/.test(texto) && !/nginx/.test(texto)) || (/\bpgrep\b.*nginx/.test(linea) && !texto),
       pistas: [
         "«No se puede conectar» no es lo mismo que un error 500: aquí no contesta nadie. ¿Qué programa tendría que estar atendiendo?",
         "El servidor web es nginx, y funciona como servicio. systemctl es el comando que dice cómo está un servicio.",
@@ -56,7 +55,8 @@ export const servicio: Averia = {
     },
     {
       titulo: "Averigua por qué no arranca",
-      hecho: (m, h) => usa(h, /journalctl|nginx\s+-\w*[tT]|\/var\/log\/syslog/) || activo(m, "nginx"),
+      comandos: ["journalctl", "nginx", "sudo"],
+      evidencia: ({ texto }) => /\[emerg\].*client_max_body_size/.test(texto),
       pistas: [
         "Está «failed»: alguien intentó arrancarlo y no pudo. Reiniciarlo a ciegas daría el mismo fallo. ¿Dónde queda escrito el motivo?",
         "journalctl lee el registro de los servicios; con -u te quedas solo con uno.",
@@ -65,7 +65,8 @@ export const servicio: Averia = {
     },
     {
       titulo: "Corrige la configuración",
-      hecho: configuracionValida,
+      comandos: ["sudo", "nano", "cat"],
+      estado: configuracionValida,
       pistas: [
         "El mensaje da un archivo y un número de línea. Como PHP, nginx se da cuenta del fallo un poco después de donde está.",
         "Mira las líneas anteriores a la que indica. En nginx, cada instrucción termina con un signo, igual que en PHP o en CSS.",
@@ -74,7 +75,8 @@ export const servicio: Averia = {
     },
     {
       titulo: "Arranca nginx y comprueba",
-      hecho: (m) => activo(m, "nginx"),
+      comandos: ["systemctl", "nginx", "curl"],
+      estado: (m) => activo(m, "nginx"),
       pistas: [
         "El archivo ya está bien, pero el servicio sigue parado: hay que arrancarlo.",
         "Antes de arrancar, confirma que la prueba de configuración sale bien. Después usa systemctl.",

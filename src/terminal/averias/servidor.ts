@@ -1,6 +1,6 @@
 import type { Maquina, Servicio } from "../maquina";
 import { analizaConfiguracion } from "../nginx";
-import { puertosAbiertos } from "../servicios";
+import { ponSocketPhp, puertosAbiertos } from "../servicios";
 import { resuelve, type Archivo, type Carpeta, type Nodo } from "../vfs";
 
 /** El servidor de las averías: un Ubuntu 24.04 con nginx, PHP y MySQL que aloja tres WordPress de clientes. */
@@ -70,7 +70,7 @@ define( 'WP_DEBUG', false );
 require_once ABSPATH . 'wp-settings.php';
 `, { modo: 0o640 }),
     "wp-admin": dir({ "index.php": arch("<?php\nrequire_once dirname( __DIR__ ) . '/wp-load.php';\n"), "async-upload.php": arch("<?php\nrequire_once dirname( __DIR__ ) . '/wp-load.php';\n") }),
-    "wp-includes": dir({ "version.php": arch("<?php\n$wp_version = '6.8.3';\n"), "functions.php": arch("<?php\n// Funciones internas de WordPress. No se tocan.\n") }),
+    "wp-includes": dir({ "version.php": arch("<?php\n$wp_version = '6.8.3';\n"), "functions.php": arch("<?php\n// Funciones internas de WordPress. No se tocan.\n"), "class-wp-hook.php": arch("<?php\n// Ejecuta las funciones enganchadas con add_action y add_filter. No se toca.\n") }),
     "wp-content": dir({
       "index.php": arch(mudo),
       plugins: dir({ "index.php": arch(mudo), "contact-form-7": dir({ "contact-form-7.php": arch("<?php\n/*\nPlugin Name: Contact Form 7\nVersion: 6.1.1\n*/\n") }) }),
@@ -189,6 +189,10 @@ const servicio = (descripcion: string, documentacion: string[], memoria: string,
   procesos: procesos.map(([usuario, orden], i) => ({ pid: pid + i, usuario, orden })), puertos,
 });
 
+/** Ejecutables de los comandos que se pueden usar, para que `which` y `ls` cuenten lo mismo. */
+const EN_BIN = "bash cat chgrp chmod chown cp curl cut date df diff du file find free grep groups head hostname id journalctl less ln ls man mkdir more mv nano pgrep php php8.3 ps rm rmdir sed sort ss stat sudo systemctl tail tee touch uniq uptime vi vim wc which whoami".split(" ");
+const programas = (nombres: string[]): Record<string, Nodo> => Object.fromEntries(nombres.map((n) => [n, { ...arch("", { modo: 0o755 }), binario: { clase: "ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked", bytes: 142_144 } }]));
+
 const sistema = (webs: Web[]): Carpeta => dir({
   bin: enlace("usr/bin"), sbin: enlace("usr/sbin"), boot: dir(), opt: dir(), srv: dir(),
   dev: dir({ null: arch("", { modo: 0o666 }) }),
@@ -197,8 +201,8 @@ const sistema = (webs: Web[]): Carpeta => dir({
     hosts: arch(`127.0.0.1 localhost\n127.0.1.1 srv01\n\n# Webs de clientes, para poder probarlas desde aquí\n${webs.map((w) => `127.0.0.1 ${w.dominio} www.${w.dominio}`).join("\n")}\n`),
     "os-release": arch('PRETTY_NAME="Ubuntu 24.04.4 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04.4 LTS (Noble Numbat)"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\n'),
     passwd: arch("root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\nmysql:x:110:113:MySQL Server,,,:/nonexistent:/bin/false\nadmin:x:1000:1000:Administrador:/home/admin:/bin/bash\n"),
-    group: arch("root:x:0:\nadm:x:4:syslog,admin\nsudo:x:27:admin\nwww-data:x:33:\nmysql:x:113:\nadmin:x:1000:\nnogroup:x:65534:\n"),
-    shadow: arch("root:*:20400:0:99999:7:::\nadmin:(hash simulado):20400:0:99999:7:::\n", { grupo: "adm", modo: 0o640 }),
+    group: arch("root:x:0:\nadm:x:4:syslog,admin\nsudo:x:27:admin\nshadow:x:42:\nwww-data:x:33:\nmysql:x:113:\nadmin:x:1000:\nnogroup:x:65534:\n"),
+    shadow: arch("root:*:20400:0:99999:7:::\nadmin:(hash simulado):20400:0:99999:7:::\n", { grupo: "shadow", modo: 0o640 }),
     letsencrypt: dir({ live: dir(Object.fromEntries(webs.map((w) => [w.dominio, certificado()])), { modo: 0o700 }) }),
     nginx: dir({
       "nginx.conf": arch(NGINX_CONF),
@@ -221,7 +225,7 @@ const sistema = (webs: Web[]): Carpeta => dir({
   }, { dueno: "admin", modo: 0o750 }) }),
   root: dir({}, { modo: 0o700 }), tmp: dir({}, { modo: 0o777 }),
   run: dir({ php: dir({}, { dueno: "www-data" }) }),
-  usr: dir({ bin: dir(), sbin: dir(), share: dir({ nginx: dir({ html: dir({ "index.html": arch("<h1>Welcome to nginx!</h1>\n") }) }) }) }),
+  usr: dir({ bin: dir(programas(EN_BIN)), sbin: dir(programas(["nginx", "php-fpm8.3", "sshd", "mysqld", "cron"])), share: dir({ nginx: dir({ html: dir({ "index.html": arch("<h1>Welcome to nginx!</h1>\n") }) }) }) }),
   var: dir({
     backups: dir({ webs: dir(Object.fromEntries(webs.map((w) => [w.dominio, dir({ "2026-12-17": copia(w) })]))) }),
     lib: dir(),
@@ -249,12 +253,13 @@ export function servidorSano(): Maquina {
       mysql: { uid: 110, gid: 113, grupos: ["mysql"], casa: "/nonexistent", shell: "/bin/false" },
       nobody: { uid: 65534, gid: 65534, grupos: ["nogroup"], casa: "/nonexistent", shell: "/usr/sbin/nologin" },
     },
-    grupos: { root: 0, adm: 4, sudo: 27, "www-data": 33, mysql: 113, admin: 1000, nogroup: 65534 },
+    grupos: { root: 0, adm: 4, sudo: 27, shadow: 42, "www-data": 33, mysql: 113, admin: 1000, nogroup: 65534 },
     servicios: {
       nginx: servicio("A high performance web server and a reverse proxy server", ["man:nginx(8)"], "9.8M", 811, [["root", "nginx: master process /usr/sbin/nginx -g daemon on; master_process on;"], ["www-data", "nginx: worker process"], ["www-data", "nginx: worker process"]]),
       "php8.3-fpm": servicio("The PHP 8.3 FastCGI Process Manager", ["man:php-fpm8.3(8)"], "61.3M", 742, [["root", "php-fpm: master process (/etc/php/8.3/fpm/php-fpm.conf)"], ["www-data", "php-fpm: pool www"], ["www-data", "php-fpm: pool www"]]),
       mysql: servicio("MySQL Community Server", ["man:mysqld(8)", "http://dev.mysql.com/doc/refman/en/using-systemd.html"], "412.6M", 903, [["mysql", "/usr/sbin/mysqld"]], [{ puerto: 3306, direccion: "127.0.0.1", nombre: "mysqld" }]),
       ssh: { ...servicio("OpenBSD Secure Shell server", ["man:sshd(8)", "man:sshd_config(5)"], "4.1M", 702, [["root", "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"]], [{ puerto: 22, direccion: "0.0.0.0", nombre: "sshd" }]), habilitado: false, porSocket: "ssh.socket" },
+      "ssh.socket": servicio("OpenBSD Secure Shell server socket", [], "", 0, []),
       cron: servicio("Regular background program processing daemon", ["man:cron(8)"], "1.2M", 655, [["root", "/usr/sbin/cron -f -P"]]),
     },
     journal: [],
@@ -262,6 +267,7 @@ export function servidorSano(): Maquina {
     temas: Object.fromEntries(webs.map((w) => [`/var/www/${w.dominio}`, w.tema])),
     raiz: sistema(webs),
   };
+  ponSocketPhp(m);
   m.nginxCargado = analizaConfiguracion(m, "root");
   if (!puertosAbiertos(m).length) throw new Error("El servidor de partida no arranca");
   return m;
@@ -273,4 +279,30 @@ export function archivoEn(m: Maquina, ruta: string): Archivo {
   const n = en(m, ruta);
   if (n.tipo !== "archivo") throw new Error(`No es un archivo: ${ruta}`);
   return n;
+}
+
+/**
+ * Pone al día un servidor guardado por una versión anterior del juego: añade lo que esa versión no tenía, sin tocar
+ * lo que el jugador ha cambiado.
+ */
+export function ponAlDia(m: Maquina): Maquina {
+  if (m.grupos.shadow !== undefined) return m;
+  const sano = servidorSano();
+  m.grupos.shadow = 42;
+  m.servicios["ssh.socket"] = sano.servicios["ssh.socket"]!;
+  for (const r of ["/usr/bin", "/usr/sbin"]) {
+    const a = en(m, r), b = en(sano, r);
+    if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos = { ...b.hijos, ...a.hijos };
+  }
+  try {
+    const s = archivoEn(m, "/etc/shadow"), g = archivoEn(m, "/etc/group");
+    if (s.grupo === "adm") s.grupo = "shadow";
+    if (!/^shadow:/m.test(g.texto)) g.texto = g.texto.replace(/^(sudo:.*\n)/m, "$1shadow:x:42:\n");
+  } catch { /* el jugador los había quitado */ }
+  for (const w of Object.values(WEBS)) {
+    const r = `/var/www/${w.dominio}/wp-includes`;
+    try { const a = en(m, r), b = en(sano, r); if (a.tipo === "carpeta" && b.tipo === "carpeta") a.hijos["class-wp-hook.php"] = b.hijos["class-wp-hook.php"]!; } catch { /* ya no está la carpeta */ }
+  }
+  if (m.servicios["php8.3-fpm"]?.estado === "active") ponSocketPhp(m);
+  return m;
 }

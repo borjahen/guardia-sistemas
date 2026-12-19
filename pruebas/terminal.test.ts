@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVERIAS } from "../src/terminal/averias";
+import { apuntaEvidencias, AVERIAS, hecha, pasosHechos } from "../src/terminal/averias";
 import { explicacion } from "../src/motor/ensenanza";
 import { completa, sugerencias } from "../src/terminal/completar";
 import { guardaEditor } from "../src/terminal/comandos/texto";
@@ -12,8 +12,13 @@ import { subeImagen, visita } from "../src/terminal/web";
 const a = (id: string) => AVERIAS.find((x) => x.id === id)!;
 const monta = (id?: string) => {
   const m: Maquina = id ? a(id).prepara() : servidorSano(), s: Sesion = nuevaSesion();
-  const todo = (linea: string) => ejecuta(m, s, linea);
-  return { m, s, todo, sh: (linea: string): string => todo(linea).trozos.map((t) => t.texto).join(""), sim: (linea: string): boolean => todo(linea).trozos.some((t) => t.canal === "sim") };
+  let vistas: boolean[] = [];
+  const todo = (linea: string) => {
+    const r = ejecuta(m, s, linea);
+    if (id) vistas = apuntaEvidencias(a(id), m, vistas, hecha(linea, s, r));
+    return r;
+  };
+  return { m, s, todo, pasos: (): boolean[] => pasosHechos(a(id!), m, vistas), sh: (linea: string): string => todo(linea).trozos.map((t) => t.texto).join(""), sim: (linea: string): boolean => todo(linea).trozos.some((t) => t.canal === "sim") };
 };
 /** Edita un archivo pasando por el editor, con los permisos de quien lo abre. */
 function edita(t: ReturnType<typeof monta>, orden: string, cambia: (x: string) => string): string | null {
@@ -195,11 +200,11 @@ describe("en todas las averías", () => {
       const t = monta(x.id);
       for (const s of x.solucion) if (s.orden.includes("nano")) edita(t, s.orden, arreglos[x.id]![1]); else expect(t.sim(s.orden), s.orden).toBe(false);
       expect(x.revisa(t.m), x.id).toMatchObject({ ...BIEN, avisos: [] });
-      expect(x.pasos.map((p) => p.hecho(t.m, t.s.historial)), x.id).toEqual([true, true, true, true]);
+      expect(t.pasos(), x.id).toEqual([true, true, true, true]);
     }
   });
   it("al empezar no hay ningún paso hecho", () => {
-    for (const x of AVERIAS) { const m = x.prepara(); expect(x.pasos.map((p) => p.hecho(m, [])), x.id).toEqual([false, false, false, false]); }
+    for (const x of AVERIAS) { expect(monta(x.id).pasos(), x.id).toEqual([false, false, false, false]); }
   });
   it("el servidor se puede guardar como JSON y seguir", () => {
     const t = monta("servicio"), m = JSON.parse(JSON.stringify(t.m)) as Maquina;
@@ -283,5 +288,87 @@ describe("PHP: mensajes contrastados con php -l 8.3", () => {
   it("el código sano de las webs pasa", () => {
     const m = servidorSano();
     for (const f of ["index.php", "wp-config.php", "wp-content/themes/sol/functions.php"]) expect(revisaPhp(archivoEn(m, `/var/www/panaderia-sol.es/${f}`).texto), f).toBeNull();
+  });
+});
+
+describe("arreglos de la revisión", () => {
+  const sh = (...ls: string[]): string => { const t = monta(); return ls.map((l) => t.sh(l)).at(-1)!; };
+  it("/etc/shadow es de root:shadow y admin no puede leerlo (C-09)", () => {
+    expect(sh("ls -l /etc/shadow")).toMatch(/-rw-r----- 1 root shadow/);
+    expect(sh("cat /etc/shadow")).toContain("Permiso denegado");
+    expect(sh("sudo cat /etc/shadow")).toContain("root:");
+  });
+  it.each(["kill 1", "sudo kill 811", "fgrep a b", "command -v php", "sudoedit /etc/hosts", "pstree", "xz a", "shopt", "[ -f x ]", "sudo !!", "!!", "!$", 'echo "!!"', "printf x", "nginx -V"])("«%s» existe en Linux: se dice que no está incluido (C-08, X-43, X-44)", (l) => {
+    const t = monta();
+    expect(t.todo(l).trozos.map((x) => x.canal)).toContain("sim");
+    expect(t.sh(l)).not.toContain("orden no encontrada");
+  });
+  it("un ! normal no se confunde con el historial", () => expect(sh('echo "hola!" ! a')).toBe("hola! ! a\n"));
+  it("ss -u no enseña TCP (X-29)", () => {
+    expect(sh("ss -uln")).not.toMatch(/LISTEN|:80/);
+    expect(sh("ss -tuln")).toContain(":80");
+  });
+  it("mv no sustituye una carpeta con contenido (X-13)", () => {
+    const t = monta(), U = "/var/www/estudiomarea.es/wp-content/uploads";
+    t.sh("sudo mkdir /tmp/2026");
+    expect(t.sh(`sudo mv /tmp/2026 ${U}/`)).toContain("El directorio no está vacío");
+    expect(t.sh(`ls ${U}/2026`)).toBe("11  12\n");
+    t.sh("mkdir a b");
+    expect(t.sh("mv a b/; ls b")).toBe("a\n");
+  });
+  it("2>&1 respeta el orden (X-30, G-10)", () => {
+    const t = monta();
+    expect(t.sh("ls /nada 2>&1 > uno")).toContain("no se puede acceder");
+    expect(t.sh("cat uno")).toBe("");
+    expect(t.sh("ls /nada > dos 2>&1")).toBe("");
+    expect(t.sh("cat dos")).toContain("no se puede acceder");
+    expect(t.sh("ls /nada 2>&1 | grep -c acceder")).toBe("1\n");
+  });
+  it("cd dentro de una tubería no cambia la sesión (X-30)", () => {
+    const t = monta();
+    t.sh("cd /tmp | cat");
+    expect(t.sh("pwd")).toBe("/home/admin\n");
+  });
+  it("escribir en un enlace roto crea su destino (G-10)", () => {
+    const t = monta();
+    t.sh("ln -s /tmp/destino enlace; echo hola > enlace");
+    expect(t.sh("ls -l enlace")).toContain("enlace -> /tmp/destino");
+    expect(t.sh("cat /tmp/destino")).toBe("hola\n");
+  });
+  it("nginx -T vuelca lo que hay en el disco, con los archivos incluidos (G-08, X-44)", () => {
+    const t = monta();
+    t.sh("echo 'server { listen 8080; }' | sudo tee /etc/nginx/conf.d/extra.conf");
+    const v = t.sh("sudo nginx -T");
+    expect(v).toContain("# configuration file /etc/nginx/conf.d/extra.conf:");
+    expect(v).toContain("SCRIPT_FILENAME");
+  });
+  it("opciones que antes se ignoraban (X-44)", () => {
+    expect(sh("systemctl is-active --quiet nginx")).toBe("");
+    expect(sh("pgrep worker")).toBe("");
+    expect(sh("pgrep -f worker")).toBe("812\n813\n");
+    expect(sh("pgrep -a nginx")).toContain("master process");
+    expect(monta().todo("sudo nano +20 /etc/nginx/nginx.conf").efecto).toMatchObject({ tipo: "editor", linea: 20 });
+    expect(sh("systemctl status nginx -n 1 2>&1")).not.toContain("5.service");
+  });
+  it("php-fpm, nginx -t sin sudo, el binario y el socket (C-15, C-16, X-42)", () => {
+    expect(sh("systemctl status php8.3-fpm")).toContain("Main PID: 742 (php-fpm8.3)");
+    expect(sh("nginx -t")).not.toContain("[alert]");
+    expect(sh("ls -l /usr/bin/php")).toMatch(/^-rwxr-xr-x/);
+    const t = monta();
+    expect(t.sh("ls -l /run/php/php8.3-fpm.sock")).toMatch(/^srw-rw---- 1 www-data www-data/);
+    t.sh("sudo systemctl stop php8.3-fpm");
+    expect(t.sh("ls /run/php/php8.3-fpm.sock")).toContain("No existe");
+    t.sh("sudo systemctl start php8.3-fpm");
+    expect(visita(t.m, "panaderia-sol.es").codigo).toBe(200);
+  });
+  it("ssh.socket tiene su propio estado y mantiene abierto el 22 (X-21, G-18)", () => {
+    const t = monta();
+    expect(t.sh("systemctl status ssh.socket")).toMatch(/● ssh\.socket - .*\n.*ssh\.socket; enabled[\s\S]*Triggers: ● ssh\.service/);
+    expect(t.sh("systemctl status ssh")).toContain("TriggeredBy: ● ssh.socket");
+    expect(t.sh("sudo systemctl stop ssh")).toContain("its triggering units are still active");
+    expect(t.sh("sudo ss -tlpn")).toContain(":22 ");
+    t.sh("sudo systemctl stop ssh.socket");
+    expect(t.sh("sudo ss -tlpn")).not.toContain(":22 ");
+    expect(t.sh("systemctl status nada.socket")).toContain("Unit nada.socket could not be found");
   });
 });

@@ -1,9 +1,11 @@
 import { FICHAS } from "../contenido/fichas";
 import type { Shell } from "../contenido/tipos";
 import { AREAS, nombreFicha } from "../motor/desglose";
+import { explicacion, marcaConocido } from "../motor/ensenanza";
 import { clavesManual, datosMan, datosTldr, ordenPlataformas, type ManOriginal, type PaginasTldr, type Plataforma } from "../motor/manual";
 import { esc } from "../motor/util";
-import { $ } from "./vistas";
+import { explicacionHTML } from "./explicacion";
+import { $, fondoInerte } from "./vistas";
 
 const PLATAFORMAS: Record<Plataforma, string> = { c: "común", l: "Linux", w: "Windows" };
 
@@ -110,11 +112,8 @@ export function abreManual(ks: readonly string[], hl: readonly string[] = [], op
   if (!ks.length) return;
   claves = ks;
   marcas = hl;
-  focoPrevio = document.activeElement as HTMLElement | null;
-  $("#man").hidden = false;
-  $("#manCtx").textContent = opts.contexto ?? "";
+  abrePanel(opts.contexto ?? "");
   ensenaFicha(opts.primera ?? ks[0]!);
-  setTimeout(() => $("#manX").focus({ preventScroll: true }), 30);
 }
 
 function ensenaFicha(k: string): void {
@@ -126,9 +125,30 @@ function ensenaFicha(k: string): void {
   void rellenaFicha(cuerpo);
 }
 
+/** Explicación de un comando en el mismo panel, sin salir de donde se está. Cuenta como vista. */
+export function abreExplicacion(k: string): void {
+  if (!explicacion(k)) return;
+  claves = [k];
+  marcas = [];
+  abrePanel("");
+  $("#manTabs").hidden = true;
+  $("#manBody").innerHTML = `<div class="mp">${explicacionHTML(k)}</div>`;
+  $("#manBody").scrollTop = 0;
+  marcaConocido(k, "visto");
+}
+
+function abrePanel(contexto: string): void {
+  focoPrevio = document.activeElement as HTMLElement | null;
+  $("#man").hidden = false;
+  fondoInerte($("#man"), true);
+  $("#manCtx").textContent = contexto;
+  setTimeout(() => $("#manX").focus({ preventScroll: true }), 30);
+}
+
 export const manualAbierto = (): boolean => !$("#man").hidden;
 export function cierraManual(): void {
   $("#man").hidden = true;
+  fondoInerte($("#man"), false);
   if (focoPrevio?.isConnected) focoPrevio.focus({ preventScroll: true });
 }
 
