@@ -15,7 +15,7 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: false,
-      workbox: { globPatterns: ["**/*.{js,css,html,json,woff2,svg,png}"], maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
+      workbox: { globPatterns: ["**/*.{js,css,html,json,woff2,svg,png,txt}"], maximumFileSizeToCacheInBytes: 4 * 1024 * 1024 },
       manifest: {
         name: "Guardia de sistemas",
         short_name: "Guardia",

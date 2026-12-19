@@ -1,0 +1,23 @@
+Guardia de sistemas: material de terceros
+=========================================
+
+Ejemplos de la comunidad (datos/tldr.json)
+  Páginas de tldr-pages, de sus colaboradores: https://github.com/tldr-pages/tldr
+  Licencia CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+  Están adaptadas: es una selección de páginas, convertida al formato del juego.
+
+Extractos de manuales (datos/man.json)
+  Extractos breves (nombre, sinopsis y primera frase de algunas opciones) de las
+  páginas de manual de Ubuntu 24.04 y de la ayuda de bash. Pertenecen a los autores
+  de cada programa y conservan la licencia de este, distinta del resto del proyecto.
+  La mayoría, como GNU coreutils, findutils, grep, tar, bash, systemd o procps, usa
+  la GPL o la LGPL: hay copia de la GPL 2 y 3 en esta carpeta. Otros, como OpenSSH,
+  curl, sudo, file o BIND, usan licencias permisivas o la MPL 2.0. La licencia y los
+  autores de cada uno están en /usr/share/doc/PAQUETE/copyright de Ubuntu y en
+  https://packages.ubuntu.com/noble/
+
+Fuentes
+  Chakra Petch, IBM Plex Sans e IBM Plex Mono. SIL Open Font License 1.1.
+
+Código incluido en la página
+  php-parser, BSD de 3 cláusulas. Workbox, MIT.

@@ -1,6 +1,10 @@
 # Guardia de sistemas
 
-Juego para PC y móvil con el que practicar administración de sistemas: Linux, redes, Windows/AD, infraestructura, Azure y seguridad. Es una web instalable (PWA) que funciona sin conexión después de la primera carga. El progreso se guarda en el dispositivo.
+Juego para PC y móvil con el que practicar administración de sistemas: Linux, redes, Windows/AD, infraestructura, Azure y seguridad. Antes de preguntar por un comando, lo explica; y tiene una terminal simulada en la que se escribe de verdad para arreglar tres averías de webs de clientes.
+
+**Jugar: https://borjahen.github.io/guardia-sistemas/**
+
+Es una web instalable (PWA) que funciona sin conexión después de la primera carga. El progreso se guarda solo en tu dispositivo: no hay cuentas ni servidor.
 
 ## Abrirlo en local
 
@@ -21,6 +25,12 @@ npm run verificar   # tipos, tests y build
 npm run e2e         # recorrido en Chrome (tiene que estar instalado) sobre la build, en tamaño PC y móvil
 ```
 
+El recorrido también se puede pasar sobre una dirección publicada, con la barra final: `DIRECCION=https://borjahen.github.io/guardia-sistemas/ npm run e2e`.
+
+## Cómo se publica
+
+Cada cambio que llega a `main` pasa por GitHub Actions (`.github/workflows/publicar.yml`): tipos, tests y build. Solo si todo sale bien se publica en GitHub Pages. Quien ya tenga el juego abierto recibe la versión nueva sin perder el progreso.
+
 ## Cómo está organizado
 
 - `src/contenido/`: los retos por zonas, las fichas de comandos y sus tipos. Aquí se corrigen los textos.
@@ -33,7 +43,13 @@ npm run e2e         # recorrido en Chrome (tiene que estar instalado) sobre la b
 
 Cada reto tiene un `id` fijo (`lx1-03`) al que se asocia el progreso: no lo cambies al corregir un texto.
 
-## Licencias de terceros
+## Créditos y licencias de terceros
 
-- Los ejemplos de `tldr.json` son de [tldr-pages](https://github.com/tldr-pages/tldr), licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es), adaptados al formato del juego.
-- Fuentes Chakra Petch, IBM Plex Sans e IBM Plex Mono: SIL Open Font License 1.1.
+- **Ejemplos de comandos** (`tldr.json`): de [tldr-pages](https://github.com/tldr-pages/tldr) y sus colaboradores, licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.es). Están adaptados: es una selección de páginas, convertida al formato del juego.
+- **Extractos de manuales** (`man.json`): fragmentos breves de las páginas de manual de Ubuntu 24.04 y de la ayuda de bash. Son de los autores de cada programa y conservan su licencia, en la mayoría de los casos GPL o LGPL.
+- **Fuentes**: [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch), [IBM Plex Sans e IBM Plex Mono](https://github.com/IBM/plex), con SIL Open Font License 1.1.
+- **Código incluido en la página**: [php-parser](https://github.com/glayzzle/php-parser) (BSD de 3 cláusulas) y [Workbox](https://github.com/GoogleChrome/workbox) (MIT).
+
+Los detalles y los textos de las licencias están en [`public/licencias/`](public/licencias/LEEME.txt) y se publican con el juego.
+
+Guardia de sistemas es un proyecto personal, sin relación con Ubuntu, Microsoft, WordPress, nginx ni los demás productos que menciona. Los servidores, webs y datos de las averías son inventados.
